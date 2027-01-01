@@ -12,7 +12,8 @@ const state = {
   arrowToken: 0, chartFrame: 0, labelFrame: 0, pointsToken: 0, resizeFrame: 0,
   routeCanvas: null, officialCanvas: null, officialLayer: null, officialLabels: null,
   officialLoading: false, officialLoaded: false, savedCanvas: null, savedLayer: null,
-  savedHighlightCanvas: null, savedHighlightLayer: null, savedToken: 0
+  savedHighlightCanvas: null, savedHighlightLayer: null, savedToken: 0,
+  pendingDelete: null
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -134,6 +135,19 @@ async function start() {
   ui.loop.onclick = () => addPoint(state.points[0]);
   ui.save.onclick = () => saveRoute();
   ui.clear.onclick = () => clearRoute();
+  ui["confirm-cancel"].onclick = () => {
+    state.pendingDelete = null;
+    ui["confirm-delete"].close();
+  };
+  ui["confirm-yes"].onclick = () => {
+    const savedId = state.pendingDelete;
+    state.pendingDelete = null;
+    ui["confirm-delete"].close();
+    if (savedId) deleteSavedRoute(savedId);
+  };
+  ui["confirm-delete"].addEventListener("cancel", () => {
+    state.pendingDelete = null;
+  });
   ui.export.onclick = download;
   ui.retry.onclick = () => {
     ui.retry.hidden = true;
@@ -601,7 +615,7 @@ function renderSavedRoutes() {
     remove.className = "saved-remove";
     remove.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>';
     remove.setAttribute("aria-label", t("removeRoute") + " " + (record.name || ""));
-    remove.onclick = () => deleteSavedRoute(record.savedId);
+    remove.onclick = () => askDeleteSavedRoute(record.savedId);
     row.append(open, remove);
     ui["saved-list"].append(row);
   }
@@ -691,6 +705,21 @@ async function openSavedRoute(savedId) {
   fitRoute();
   state.fitPending = !state.route?.profile;
   renderSavedRoutes();
+}
+
+/** Спрашивает подтверждение перед удалением сохранённого маршрута */
+function askDeleteSavedRoute(savedId) {
+  const record = state.savedRoutes.find(item => item.savedId === savedId);
+  if (!record) return;
+  const dialog = ui["confirm-delete"];
+  ui["confirm-route-name"].textContent = savedRouteTitle(record);
+  state.pendingDelete = savedId;
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    state.pendingDelete = null;
+    if (confirm(t("confirmDeleteTitle") + "\n\n" + savedRouteTitle(record))) deleteSavedRoute(savedId);
+  }
 }
 
 /** Удаляет маршрут из сохранённых */
@@ -894,15 +923,27 @@ async function loadExample() {
   state.fitPending = true;
 }
 
-/** Притягивает точку к ближайшей тропе или дороге через OSRM */
+/** Притягивает точку к ближайшей тропе или дороге через OSRM, затем Valhalla */
 async function snapPoint(point, signal) {
-  const url = `https://routing.openstreetmap.de/routed-foot/nearest/v1/driving/${pointKey(point)}?number=1`;
   try {
-    const result = await getJson(url, signal, 1500);
+    const url = `https://routing.openstreetmap.de/routed-foot/nearest/v1/driving/${pointKey(point)}?number=1`;
+    const result = await getJson(url, signal, 2000);
     const location = result.code === "Ok" ? result.waypoints?.[0]?.location : null;
     if (Array.isArray(location) && location.every(Number.isFinite)) {
       return L.latLng(location[1], location[0]);
     }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  try {
+    const query = {locations: [{lat: point.lat, lon: point.lng}], costing: "pedestrian"};
+    const url = `https://valhalla1.openstreetmap.de/locate?json=${encodeURIComponent(JSON.stringify(query))}`;
+    const result = await getJson(url, signal, 2500);
+    const item = Array.isArray(result) ? result[0] : result;
+    const edge = item?.edges?.[0];
+    const lat = Number(edge?.correlated_lat ?? edge?.lat);
+    const lng = Number(edge?.correlated_lon ?? edge?.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return L.latLng(lat, lng);
   } catch (error) {
     if (signal?.aborted) throw error;
   }
