@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Тропомер — планировщик маршрутов</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span> Тропомер</div>
+    <span class="top-divider"></span>
+    <span class="top-name">Планировщик маршрутов</span>
+    <span class="top-mode"><span></span> Пеший маршрут</span>
+  </header>
+  <main class="workspace">
+    <aside class="sidebar" aria-labelledby="heading">
+      <div class="intro">
+        <h1 id="heading">Новый<br>маршрут<span>.</span></h1>
+        <p>Поставьте точки на карте. Маршрут пройдёт по пешеходным дорожкам и тропинкам.</p>
+      </div>
+      <div class="section-title">
+        <h2>Точки маршрута <span id="point-count">0</span></h2>
+        <button id="clear" class="text-button" disabled>Очистить</button>
+      </div>
+      <div class="point-panel">
+        <ol id="points"></ol>
+        <button id="add-center" class="add-point"><span aria-hidden="true">+</span> Добавить точку в центре карты</button>
+      </div>
+      <div class="sidebar-tools">
+        <button id="undo" class="text-button" disabled>↶&nbsp; Отменить</button>
+        <button id="example" class="text-button">Открыть пример ↗</button>
+      </div>
+      <div class="download">
+        <label for="format">Формат GPS-трека</label>
+        <div class="download-row">
+          <select id="format" aria-label="Формат трека"><option>GPX</option><option>KML</option></select>
+          <button id="export" disabled><span aria-hidden="true">↓</span> Скачать трек</button>
+        </div>
+      </div>
+    </aside>
+    <section class="view" aria-label="Карта и параметры маршрута">
+      <div class="map-frame">
+        <div id="map" aria-label="Карта маршрута"></div>
+        <div id="map-status" role="status">Нажмите на карту, чтобы поставить точку</div>
+        <nav class="map-tools" aria-label="Управление картой">
+          <div class="zoom">
+            <button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button>
+            <button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button>
+          </div>
+          <button id="locate" title="Моё местоположение" aria-label="Моё местоположение">◎</button>
+          <button id="fit" title="Показать весь маршрут" aria-label="Показать весь маршрут" disabled>⛶</button>
+        </nav>
+      </div>
+      <section class="details" aria-labelledby="profile-title">
+        <dl class="stats">
+          <div><dt>Дистанция</dt><dd id="distance">—</dd></div>
+          <div><dt>Набор высоты</dt><dd id="ascent">—</dd></div>
+          <div><dt>Сброс высоты</dt><dd id="descent">—</dd></div>
+          <div><dt>Время в пути</dt><dd id="time">—</dd></div>
+        </dl>
+        <div class="profile">
+          <div class="profile-title"><h2 id="profile-title">Профиль высот</h2><span id="range"></span></div>
+          <div class="plot">
+            <canvas id="chart" role="img" aria-label="График высоты вдоль маршрута" hidden></canvas>
+            <p id="chart-empty">Появится после построения маршрута</p>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
