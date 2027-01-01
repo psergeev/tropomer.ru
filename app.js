@@ -538,6 +538,8 @@ function drawLabels() {
   const minutes = Number(ui.minutes.value);
   const times = minutes * state.speed * 1000 / 60;
   const used = [];
+  const width = 72;
+  const height = 26;
   const {distances, track, meters} = route;
   for (const [gap, clock] of [[step, false], [times, true]]) {
     if (!gap) continue;
@@ -551,12 +553,12 @@ function drawLabels() {
       const point = [lat + (endLat - lat) * fraction, lon + (endLon - lon) * fraction];
       const offset = clock && step ? 24 : 0;
       const pixel = state.map.project(point).add([0, offset]);
-      if (used.some(other => Math.abs(other.x - pixel.x) < 66 && Math.abs(other.y - pixel.y) < 23)) continue;
+      if (used.some(other => Math.abs(other.x - pixel.x) < width && Math.abs(other.y - pixel.y) < height)) continue;
       used.push(pixel);
       const text = clock ? formatTime(n * minutes) : number.format(n * gap / 1000) + " " + t("km");
       const icon = L.divIcon({
         className: clock ? "milestone clock" : "milestone",
-        html: `<span>${text}</span>`, iconSize: [66, 22], iconAnchor: [33, 11 - offset]
+        html: `<span>${text}</span>`, iconSize: [width, height], iconAnchor: [width / 2, height / 2 - offset]
       });
       L.marker(point, {icon, keyboard: false, interactive: false, zIndexOffset: -1000}).addTo(state.labels);
     }
@@ -596,7 +598,7 @@ function drawArrows() {
       }
       occupied.push(position);
       const icon = L.divIcon({
-        className: "direction", iconSize: [12, 12],
+        className: "direction", iconSize: [14, 14],
         html: `<i style="transform:rotate(${angle}rad)"></i>`
       });
       L.marker(map.containerPointToLatLng(position), {
