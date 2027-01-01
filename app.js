@@ -7,7 +7,7 @@ const example = [[60.009479, 30.217289], [60.007585, 30.209329], [60.011909, 30.
 const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
   segments: new Map(), profiles: new Map(), elevations: new Map(), pending: new Map(),
-  speed: 4, revision: 0, saveId: 0
+  prefetch: null, speed: 4, revision: 0, saveId: 0
 };
 
 if (typeof L === "undefined") showStatus(t("noMap"), true);
@@ -52,8 +52,18 @@ async function start() {
   map.on("zoomend", drawLabels);
   map.on("moveend", drawArrows);
   state.location = L.layerGroup().addTo(map);
-  map.on("click", event => addPoint(event.latlng.wrap()));
+  map.on("click", event => {
+    const point = event.latlng.wrap();
+    adoptPrefetch(point);
+    addPoint(point);
+  });
+  ui.map.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || !state.points.length) return;
+    if (event.target.closest(".leaflet-marker-icon, .leaflet-control")) return;
+    prefetchPoint(map.mouseEventToLatLng(event).wrap());
+  });
   map.on("dragstart zoomstart", () => {
+    cancelPrefetch();
     state.touchedMap = true;
     state.fitPending = false;
   });
@@ -197,6 +207,16 @@ function pruneCache() {
       segments.add(keys[i] + "|" + keys[i - 1]);
     }
   }
+  for (const key of state.pending.keys()) {
+    segments.add(key);
+    const [first, last] = key.split("|");
+    segments.add(last + "|" + first);
+  }
+  if (state.prefetch?.end && state.points.length) {
+    const start = pointKey(state.points.at(-1));
+    segments.add(start + "|" + state.prefetch.end);
+    segments.add(state.prefetch.end + "|" + start);
+  }
   for (const key of state.segments.keys()) if (!segments.has(key)) state.segments.delete(key);
   for (const key of state.elevations.keys()) if (!segments.has(key)) state.elevations.delete(key);
   for (const key of state.profiles.keys()) if (!routes.has(key)) state.profiles.delete(key);
@@ -299,11 +319,38 @@ function routeMatches(route, points) {
   return route.key === points.map(pointKey).join("|");
 }
 
+/** Отменяет заранее запрошенный участок, если он не понадобился */
+function cancelPrefetch() {
+  if (!state.prefetch) return;
+  const prefetch = state.prefetch;
+  state.prefetch = null;
+  prefetch.controller.abort();
+}
+
+/** Забирает заранее запрошенный участок при настоящем клике */
+function adoptPrefetch(point) {
+  const prefetch = state.prefetch;
+  if (!prefetch) return;
+  state.prefetch = null;
+  if (prefetch.end !== pointKey(point)) prefetch.controller.abort();
+}
+
+/** Начинает запрос участка до последней точки ещё при нажатии на карту */
+function prefetchPoint(point) {
+  const start = state.points.at(-1);
+  if (!start || start.distanceTo(point) < 3 || segmentBetween(start, point)) return;
+  cancelPrefetch();
+  const controller = new AbortController();
+  state.prefetch = {controller, end: pointKey(point)};
+  fetchSegment(start, point, controller.signal).catch(() => {});
+}
+
 /** Меняет набор точек без повторной прокладки готовых участков */
 function changePoints(points, remember = true, restored = null) {
   ui.retry.hidden = true;
   state.touchedMap = true;
   state.fitPending = false;
+  cancelPrefetch();
   if (remember) {
     state.history.push(state.points);
     state.future.length = 0;
@@ -394,35 +441,109 @@ function fitRoute() {
 }
 
 /** Читает JSON с ограничением времени */
-async function getJson(url, signal) {
-  const timeout = AbortSignal.timeout(18000);
-  const response = await fetch(url, {signal: signal ? AbortSignal.any([signal, timeout]) : timeout});
+async function getJson(url, signal, timeout = 18000) {
+  const limit = AbortSignal.timeout(timeout);
+  const response = await fetch(url, {signal: signal ? AbortSignal.any([signal, limit]) : limit});
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
 
-/** Запрашивает ровно одну пару соседних точек */
-async function requestSegment(start, end) {
+/** Проверяет линию и считает длину если сервис её не прислал */
+function readRoute(track, meters) {
+  if (!Array.isArray(track) || track.length < 2) throw new Error("empty");
+  const line = track.map(pair => [Number(pair[0]), Number(pair[1])]);
+  if (!line.every(pair => pair.every(Number.isFinite))) throw new Error("empty");
+  const length = Number(meters) || trackDistances(line).at(-1);
+  if (!(length >= 1)) throw new Error("empty");
+  return {track: line, meters: length};
+}
+
+/** Прокладывает участок по пешеходному OSRM */
+async function routeFromOsrm(start, end, signal) {
+  const points = pointKey(start) + ";" + pointKey(end);
+  const url = `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${points}?overview=full&geometries=geojson&steps=false`;
+  const result = await getJson(url, signal, 5000);
+  if (result.code !== "Ok") throw new Error("empty");
+  const route = result.routes?.[0];
+  return readRoute(route?.geometry?.coordinates, route?.distance);
+}
+
+/** Разбирает polyline6 из ответа Valhalla */
+function decodePolyline(text, precision = 1e6) {
+  const coords = [];
+  let lat = 0;
+  let lon = 0;
+  let index = 0;
+  const next = () => {
+    let shift = 0;
+    let value = 0;
+    let byte;
+    do {
+      if (index >= text.length) throw new Error("empty");
+      byte = text.charCodeAt(index++) - 63;
+      value |= (byte & 31) << shift;
+      shift += 5;
+    } while (byte >= 32);
+    return value & 1 ? ~(value >> 1) : value >> 1;
+  };
+  while (index < text.length) {
+    lat += next();
+    lon += next();
+    coords.push([lon / precision, lat / precision]);
+  }
+  return coords;
+}
+
+/** Прокладывает участок по пешеходной Valhalla */
+async function routeFromValhalla(start, end, signal) {
+  const query = {
+    locations: [{lat: start.lat, lon: start.lng}, {lat: end.lat, lon: end.lng}],
+    costing: "pedestrian", units: "kilometers"
+  };
+  const url = `https://valhalla1.openstreetmap.de/route?json=${encodeURIComponent(JSON.stringify(query))}`;
+  const result = await getJson(url, signal, 5000);
+  const shape = result.trip?.legs?.[0]?.shape;
+  if (typeof shape !== "string") throw new Error("empty");
+  return readRoute(decodePolyline(shape), Number(result.trip?.summary?.length) * 1000);
+}
+
+/** Прокладывает участок через BRouter как запасной вариант */
+async function routeFromBrouter(start, end, signal) {
   const key = pointKey(start) + "|" + pointKey(end);
   const params = new URLSearchParams({
     lonlats: key, profile: "hiking-beta", "profile:prefer_hiking_routes": "0",
     alternativeidx: "0", format: "geojson"
   });
-  const result = await getJson(`https://brouter.de/brouter?${params}`);
+  const result = await getJson(`https://brouter.de/brouter?${params}`, signal);
   const feature = result.features?.find(item => item.geometry?.type === "LineString");
-  const track = feature?.geometry.coordinates.map(([lon, lat]) => [lon, lat]);
-  if (!track || track.length < 2 || !track.every(pair => pair.every(Number.isFinite))) throw new Error("empty");
-  const meters = Number(feature.properties?.["track-length"]) || trackDistances(track).at(-1);
-  if (meters < 1) throw new Error("empty");
-  state.segments.set(key, {track, meters});
+  return readRoute(feature?.geometry?.coordinates, Number(feature?.properties?.["track-length"]));
+}
+
+/** Запрашивает ровно одну пару соседних точек */
+async function requestSegment(start, end, signal) {
+  const key = pointKey(start) + "|" + pointKey(end);
+  let route = null;
+  let error = new Error("empty");
+  for (const provider of [routeFromOsrm, routeFromValhalla, routeFromBrouter]) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    try {
+      route = await provider(start, end, signal);
+      break;
+    } catch (nextError) {
+      if (signal?.aborted) throw nextError;
+      error = nextError;
+    }
+  }
+  if (!route) throw error;
+  state.segments.set(key, route);
   save();
 }
 
 /** Общий запрос переживает быстрые клики и возврат по истории */
-function fetchSegment(start, end) {
+function fetchSegment(start, end, signal) {
   const key = [pointKey(start), pointKey(end)].sort().join("|");
   if (!state.pending.has(key)) {
-    const job = requestSegment(start, end).finally(() => state.pending.delete(key));
+    const job = requestSegment(start, end, signal).finally(() => state.pending.delete(key));
     state.pending.set(key, job);
   }
   return state.pending.get(key);
@@ -520,11 +641,12 @@ async function buildRoute(points, signal) {
   state.heightTimer = setTimeout(() => loadHeights(signal), 500);
 }
 
-/** Рисует трек с контрастной обводкой */
+/** Рисует трек тонкой двойной линией с красными краями */
 function drawPart(track) {
   const latlngs = track.map(([lon, lat]) => [lat, lon]);
-  L.polyline(latlngs, {color: "#fffaf2", weight: 9, interactive: false}).addTo(state.line);
-  L.polyline(latlngs, {color: "#cf512f", weight: 5, interactive: false}).addTo(state.line);
+  const style = {interactive: false, lineCap: "round", lineJoin: "round"};
+  L.polyline(latlngs, {...style, color: "#d34a33", weight: 5.6}).addTo(state.line);
+  L.polyline(latlngs, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
 }
 
 /** Размещает подписи по накопленной длине с учётом масштаба и скорости */
@@ -598,7 +720,7 @@ function drawArrows() {
       }
       occupied.push(position);
       const icon = L.divIcon({
-        className: "direction", iconSize: [14, 14],
+        className: "direction", iconSize: [13, 13],
         html: `<i style="transform:rotate(${angle}rad)"></i>`
       });
       L.marker(map.containerPointToLatLng(position), {

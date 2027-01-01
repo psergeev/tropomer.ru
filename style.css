@@ -61,10 +61,10 @@ nav select { height: 42px; margin-bottom: 6px; }
 .marker.start::before { background: #24814b; }
 .marker.finish::before { background: #c44421; }
 .milestone { pointer-events: none; display: grid; place-items: center; }
-.milestone span { white-space: nowrap; padding: 2px 8px; color: #1b2b22; background: #fff; border: 2px solid #1b2b22; border-radius: 8px; font: 700 12px/1.25 "Segoe UI", sans-serif; box-shadow: 0 1px 2px #00000033; }
+.milestone span { white-space: nowrap; padding: 2px 9px; color: #1b2b22; background: #fff; border: 2px solid #1b2b22; border-radius: 10px; font: 700 12px/1.25 "Segoe UI", sans-serif; box-shadow: 0 1px 2px #00000033; }
 .milestone.clock span { color: white; background: #235640; border-color: white; }
-.direction { pointer-events: none; filter: drop-shadow(0 0 1px #8f2f12) drop-shadow(0 0 1px #8f2f12) drop-shadow(0 1px 1px #00000040); }
-.direction i { display: block; width: 14px; height: 14px; background: white; clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%); }
+.direction { pointer-events: none; filter: drop-shadow(0 0 1px #c6412c) drop-shadow(0 0 1px #c6412c) drop-shadow(0 1px 1px #00000035); }
+.direction i { display: block; width: 13px; height: 13px; background: white; clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%); }
 #labels { grid-column: 1 / -1; }
 #labels .row { font-size: 13px; margin: 4px 0; }
 #labels select { padding: 5px; }
