@@ -42,14 +42,29 @@
   <script defer src="app.js"></script>
 </head>
 <body>
+  <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h9a7 7 0 0 1 7 7"/></symbol>
+    <symbol id="icon-redo" viewBox="0 0 24 24"><path d="m15 7 5 5-5 5"/><path d="M20 12h-9a7 7 0 0 0-7 7"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></symbol>
+    <symbol id="icon-swap" viewBox="0 0 24 24"><path d="M7 7h12"/><path d="m16 4 3 3-3 3"/><path d="M17 17H5"/><path d="m8 14-3 3 3 3"/></symbol>
+    <symbol id="icon-loop" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+    <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="icon-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+    <symbol id="icon-fit" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+    <symbol id="icon-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></symbol>
+  </svg>
   <header>
     <div class="brand"><img src="favicon.svg" width="42" height="42" alt=""><span data-text="brand"></span></div>
     <div class="history">
-      <button id="undo" data-label="undo" disabled>↶ <span data-text="undo"></span></button>
-      <button id="redo" data-label="redo" disabled>↷ <span data-text="redo"></span></button>
+      <button id="undo" data-label="undo" disabled><svg class="icon" aria-hidden="true"><use href="#icon-undo"></use></svg><span data-text="undo"></span></button>
+      <button id="redo" data-label="redo" disabled><svg class="icon" aria-hidden="true"><use href="#icon-redo"></use></svg><span data-text="redo"></span></button>
     </div>
     <div class="download">
-      <button id="export" data-label="download" disabled>↓ <span data-text="download"></span></button>
+      <button id="export" data-label="download" disabled><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg><span data-text="download"></span></button>
       <select id="format" data-label="format"><option>GPX</option><option>KML</option></select>
     </div>
   </header>
@@ -64,7 +79,7 @@
     <section class="panel">
       <div class="row heading">
         <h1 data-text="heading">Пеший маршрут</h1>
-        <button id="collapse" data-label="collapse" aria-expanded="true" aria-controls="body">⌃</button>
+        <button id="collapse" data-label="collapse" aria-expanded="true" aria-controls="body"><svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg></button>
       </div>
       <dl>
         <div><dt data-text="distance"></dt><dd id="distance">—</dd></div>
@@ -75,8 +90,8 @@
       <div id="body">
         <label class="row speed"><span data-text="speed"></span><span><input id="speed" type="number" min="0.5" max="15" step="0.1" value="4" required> <span data-text="kmh"></span></span></label>
         <div class="actions">
-          <button id="reverse" disabled>⇄ <span data-text="reverse"></span></button>
-          <button id="loop" disabled>⤾ <span data-text="loop"></span></button>
+          <button id="reverse" disabled><svg class="icon" aria-hidden="true"><use href="#icon-swap"></use></svg><span data-text="reverse"></span></button>
+          <button id="loop" disabled><svg class="icon" aria-hidden="true"><use href="#icon-loop"></use></svg><span data-text="loop"></span></button>
         </div>
         <details id="labels">
           <summary data-text="labels"></summary>
@@ -101,15 +116,15 @@
         <details id="list">
           <summary><span data-text="points"></span> · <span id="point-count">0</span></summary>
           <ol id="points"></ol>
-          <button id="add-center" data-text="center"></button>
+          <button id="add-center"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span data-text="center"></span></button>
         </details>
         <details id="saved">
           <summary><span data-text="savedRoutes"></span> · <span id="saved-count">0</span></summary>
           <ol id="saved-list"></ol>
         </details>
         <div class="row links">
-          <button id="save" data-text="save" disabled></button>
-          <button id="clear" data-text="clear" disabled></button>
+          <button id="save" disabled><svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg><span data-text="save"></span></button>
+          <button id="clear" disabled><svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-text="clear"></span></button>
         </div>
       </div>
       <div id="storage" role="status"></div>
@@ -120,10 +135,10 @@
     </section>
     <nav>
       <select id="layer" data-label="layer"><option value="paths" data-text="paths"></option><option value="hike" data-text="hike"></option><option value="osm" data-text="osm" selected></option></select>
-      <button id="zoom-in" data-label="zoomIn">+</button>
-      <button id="zoom-out" data-label="zoomOut">−</button>
-      <button id="locate" data-label="locate">◎</button>
-      <button id="fit" data-label="fit" disabled>⛶</button>
+      <button id="zoom-in" data-label="zoomIn"><svg class="icon" aria-hidden="true"><use href="#icon-plus"></use></svg></button>
+      <button id="zoom-out" data-label="zoomOut"><svg class="icon" aria-hidden="true"><use href="#icon-minus"></use></svg></button>
+      <button id="locate" data-label="locate"><svg class="icon" aria-hidden="true"><use href="#icon-locate"></use></svg></button>
+      <button id="fit" data-label="fit" disabled><svg class="icon" aria-hidden="true"><use href="#icon-fit"></use></svg></button>
     </nav>
   </main>
   <details id="profile" hidden>

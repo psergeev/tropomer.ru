@@ -10,7 +10,8 @@ const state = {
   savedRoutes: [], savedId: null, prefetch: null, speed: 4, revision: 0, saveId: 0,
   view: null, viewReady: false, viewTimer: 0, saveTimer: 0, routeToken: 0,
   arrowToken: 0, chartFrame: 0, labelFrame: 0, pointsToken: 0, resizeFrame: 0,
-  routeCanvas: null
+  routeCanvas: null, officialCanvas: null, officialLayer: null, officialLabels: null,
+  officialLoading: false, officialLoaded: false
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -27,6 +28,14 @@ async function start() {
   const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true}).setView(city, 12);
   state.map = map;
   state.routeCanvas = L.canvas({padding: 0.5});
+  for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360]]) {
+    const pane = map.createPane(name);
+    pane.style.zIndex = String(zIndex);
+    pane.style.pointerEvents = "none";
+  }
+  state.officialCanvas = L.canvas({pane: "officialRoutes", padding: 0.5});
+  state.officialLayer = L.layerGroup().addTo(map);
+  state.officialLabels = L.layerGroup().addTo(map);
   map.attributionControl.setPrefix(false);
   const credits = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const standard = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -42,17 +51,18 @@ async function start() {
   });
   const hiking = L.layerGroup([topo, trails]);
   const paths = L.layerGroup();
-  const layers = {paths: L.layerGroup([standard, paths]), osm: standard, hike: hiking};
+  const osmTrails = L.layerGroup();
+  const layers = {paths: L.layerGroup([standard, paths]), osm: L.layerGroup([standard, osmTrails]), hike: hiking};
   let activeLayer;
-  let trailsLoaded = false;
+  const trailsLoaded = {paths: false, osm: false};
   const useLayer = value => {
     activeLayer?.remove();
     activeLayer = layers[value];
     activeLayer.addTo(map);
     ui.map.classList.toggle("paths", value === "paths");
-    if (value === "paths" && !trailsLoaded) {
-      trailsLoaded = true;
-      addTrails(paths);
+    if ((value === "paths" || value === "osm") && !trailsLoaded[value]) {
+      trailsLoaded[value] = true;
+      addTrails(value === "paths" ? paths : osmTrails, value === "paths");
     }
   };
   ui.layer.onchange = () => {
@@ -97,10 +107,7 @@ async function start() {
     if (state.route) drawRoute();
   });
   state.location = L.layerGroup().addTo(map);
-  map.on("click", async event => {
-    const point = await takePrefetchedPoint(event.latlng.wrap());
-    addPoint(point);
-  });
+  map.on("click", event => addClickedPoint(event.latlng.wrap()));
   ui.map.addEventListener("pointerdown", event => {
     if (event.button !== 0 || !state.points.length) return;
     if (event.target.closest(".leaflet-marker-icon, .leaflet-control")) return;
@@ -111,7 +118,7 @@ async function start() {
     state.touchedMap = true;
     state.fitPending = false;
   });
-  ui["add-center"].onclick = () => addPoint(map.getCenter().wrap());
+  ui["add-center"].onclick = () => addClickedPoint(map.getCenter().wrap());
   ui["zoom-in"].onclick = () => map.zoomIn();
   ui["zoom-out"].onclick = () => map.zoomOut();
   ui.locate.onclick = () => locate(true);
@@ -155,6 +162,11 @@ async function start() {
       map.invalidateSize({pan: false});
     });
   }).observe(ui.map);
+  const updateOfficialLabels = () => ui.map.classList.toggle("hide-official-labels", map.getZoom() < 11);
+  map.on("zoomend", updateOfficialLabels);
+  updateOfficialLabels();
+  if (typeof requestIdleCallback === "function") requestIdleCallback(() => loadOfficialRoutes(), {timeout: 1200});
+  else setTimeout(loadOfficialRoutes, 150);
   showStatus(t("first"));
   let savedView = null;
   let viewApplied = false;
@@ -220,17 +232,69 @@ async function start() {
   if (!state.touchedMap) locate(false);
 }
 
+/** Экранирует текст для html метки */
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+/** Загружает постоянный слой официальных маршрутов Ленинградской области */
+async function loadOfficialRoutes() {
+  if (state.officialLoading || state.officialLoaded || !state.map) return;
+  state.officialLoading = true;
+  try {
+    const data = await getJson("routes-leningrad.json", null, 15000);
+    const routes = Array.isArray(data?.routes) ? data.routes : [];
+    let index = 0;
+    while (index < routes.length) {
+      const deadline = performance.now() + 4;
+      while (index < routes.length && performance.now() < deadline) {
+        const route = routes[index++];
+        const color = route.color || "#8b5fbf";
+        for (const path of route.paths || []) {
+          L.polyline(path, {
+            renderer: state.officialCanvas, color, weight: 2.4, opacity: .88,
+            dashArray: "2 5", lineCap: "round", lineJoin: "round", interactive: false
+          }).addTo(state.officialLayer);
+        }
+        for (const point of route.labels || []) {
+          const icon = L.divIcon({
+            className: "official-route-label",
+            html: `<span style="color:${color}">${escapeHtml(route.name)}</span>`,
+            iconSize: [1, 1], iconAnchor: [0, 0]
+          });
+          L.marker(point, {
+            icon, interactive: false, keyboard: false, pane: "officialLabels", zIndexOffset: -3000
+          }).addTo(state.officialLabels);
+        }
+      }
+      if (index < routes.length) await nextTask();
+    }
+  } catch {
+    // Без слоя официальных маршрутов карта и редактор работают как обычно
+  } finally {
+    state.officialLoading = false;
+    state.officialLoaded = true;
+  }
+}
+
 /** Выделяет дорожки из открытых данных поверх одной подложки */
-async function addTrails(group) {
+async function addTrails(group, strong = false) {
   try {
     const source = await getJson("https://tiles.openfreemap.org/planet");
     const styles = Object.fromEntries(source.vector_layers.map(layer => [layer.id, []]));
     styles.transportation = tags => {
       if (!["path", "track"].includes(tags.class) || tags.access === "no" || tags.access === "private") return [];
-      return {color: "#b45242", weight: 2, opacity: .85, dashArray: "4 5"};
+      return [{
+        color: strong ? "#b45242" : "#6b5b4a",
+        weight: strong ? 2.4 : 1.3,
+        opacity: strong ? .9 : .68,
+        dashArray: strong ? "4 5" : "2 5"
+      }];
     };
     const grid = L.vectorGrid.protobuf(source.tiles[0], {
-      minZoom: 14, maxNativeZoom: source.maxzoom, maxZoom: 19, zIndex: 2,
+      minZoom: 13, maxNativeZoom: source.maxzoom, maxZoom: 19, zIndex: 2,
       vectorTileLayerStyles: styles,
       attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a>'
     });
@@ -387,7 +451,7 @@ function renderSavedRoutes() {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "saved-remove";
-    remove.textContent = "×";
+    remove.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg>';
     remove.setAttribute("aria-label", t("removeRoute") + " " + (record.name || ""));
     remove.onclick = () => deleteSavedRoute(record.savedId);
     row.append(open, remove);
@@ -681,7 +745,7 @@ async function loadExample() {
 async function snapPoint(point, signal) {
   const url = `https://routing.openstreetmap.de/routed-foot/nearest/v1/driving/${pointKey(point)}?number=1`;
   try {
-    const result = await getJson(url, signal, 3000);
+    const result = await getJson(url, signal, 1500);
     const location = result.code === "Ok" ? result.waypoints?.[0]?.location : null;
     if (Array.isArray(location) && location.every(Number.isFinite)) {
       return L.latLng(location[1], location[0]);
@@ -692,24 +756,67 @@ async function snapPoint(point, signal) {
   return point;
 }
 
-/** Забирает заранее притянутую и запрошенную точку при клике */
-async function takePrefetchedPoint(point) {
+/** Добавляет точку сразу, а притягивание и маршрут доделывает в фоне */
+function addClickedPoint(raw) {
+  if (state.points.at(-1)?.distanceTo(raw) < 3) return;
   const prefetch = state.prefetch;
-  const key = pointKey(point);
-  if (prefetch && prefetch.raw === key) {
+  const matches = prefetch && prefetch.raw === pointKey(raw);
+  let snapPromise = null;
+  let snapped = null;
+  if (matches) {
     state.prefetch = null;
-    try {
-      return await prefetch.snap || point;
-    } catch {
-      return point;
+    snapped = prefetch.snapped;
+    snapPromise = prefetch.snap;
+  } else {
+    cancelPrefetch();
+  }
+  if (snapped) {
+    addPoint(snapped);
+    return;
+  }
+  ui.retry.hidden = true;
+  state.touchedMap = true;
+  state.fitPending = false;
+  state.history.push(state.points);
+  state.future.length = 0;
+  state.request?.abort();
+  clearTimeout(state.heightTimer);
+  const points = [...state.points, raw];
+  state.points = points;
+  state.route = null;
+  state.request = new AbortController();
+  const signal = state.request.signal;
+  state.labels.clearLayers();
+  state.arrows.clearLayers();
+  state.line.clearLayers();
+  const parts = points.slice(1).map((end, index) => ({
+    start: points[index], end, segment: segmentBetween(points[index], end)
+  }));
+  showParts(parts);
+  showPoints();
+  showRoute();
+  save();
+  showStatus(t("snapping"));
+  const finish = point => {
+    if (signal.aborted) return;
+    const last = state.points.at(-1);
+    if (!last?.equals(raw)) return;
+    const finalPoint = point?.distanceTo ? point : raw;
+    if (!finalPoint.equals(raw)) {
+      state.points = [...state.points.slice(0, -1), finalPoint];
+      showPoints();
     }
-  }
-  cancelPrefetch();
-  try {
-    return await snapPoint(point);
-  } catch {
-    return point;
-  }
+    if (state.points.length < 2) {
+      showStatus(t("next"));
+      save();
+      return;
+    }
+    buildRoute(state.points, signal);
+  };
+  const snapping = snapPromise || snapPoint(raw, signal);
+  snapping.then(finish).catch(() => {
+    if (!signal.aborted) finish(raw);
+  });
 }
 
 /** Начинает запрос участка до последней точки ещё при нажатии на карту */
@@ -798,7 +905,7 @@ async function showPoints() {
       const point = points[index];
       const label = t(index === 0 ? "start" : index === count - 1 ? "end" : "point");
       const row = document.createElement("li");
-      row.innerHTML = `<span class="number">${index + 1}</span><div><strong>${label}</strong><small>${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small></div><button aria-label="${t("remove")} ${index + 1}">×</button>`;
+      row.innerHTML = `<span class="number">${index + 1}</span><div><strong>${label}</strong><small>${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small></div><button class="point-remove" aria-label="${t("remove")} ${index + 1}"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button>`;
       row.querySelector("button").onclick = () => changePoints(state.points.filter((_, position) => position !== index));
       fragment.append(row);
       if (!(closed && index === count - 1)) {
