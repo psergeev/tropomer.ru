@@ -196,9 +196,7 @@ async function start() {
   }
   state.viewReady = true;
   if (new URLSearchParams(location.search).has("example")) {
-    changePoints(example.map(([lat, lng]) => L.latLng(lat, lng)));
-    fitRoute();
-    state.fitPending = true;
+    loadExample();
     return;
   }
   if (!state.touchedMap) locate(false);
@@ -557,6 +555,14 @@ function cancelPrefetch() {
   const prefetch = state.prefetch;
   state.prefetch = null;
   prefetch.controller.abort();
+}
+
+/** Открывает пример и притягивает его точки к тропам */
+async function loadExample() {
+  const points = await Promise.all(example.map(([lat, lng]) => snapPoint(L.latLng(lat, lng))));
+  changePoints(points);
+  fitRoute();
+  state.fitPending = true;
 }
 
 /** Притягивает точку к ближайшей тропе или дороге через OSRM */
