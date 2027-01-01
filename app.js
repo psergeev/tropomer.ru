@@ -482,7 +482,7 @@ function readSavedRoutes() {
     list.onsuccess = () => {
       const existing = Array.isArray(list.result?.items) ? list.result.items : null;
       if (existing && existing.every(item => !item || Array.isArray(item.path))) {
-        const items = [...existing].sort((a, b) => b.updatedAt - a.updatedAt);
+        const items = [...existing].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         if (ensureSavedColors(items)) {
           try {
             state.db.transaction("routes", "readwrite").objectStore("routes").put({items}, "saved-list");
@@ -496,7 +496,7 @@ function readSavedRoutes() {
       all.onsuccess = () => {
         const records = (all.result || []).filter(item => item?.kind === "saved");
         const items = (records.length ? records.map(savedSummary) : existing || [])
-          .sort((a, b) => b.updatedAt - a.updatedAt);
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
         ensureSavedColors(items);
         if (records.length) {
           try {
@@ -654,7 +654,10 @@ async function saveRoute() {
     layer: ui.layer.value, interval: ui.interval.value, minutes: ui.minutes.value
   };
   const summary = savedSummary(record);
-  const savedRoutes = [summary, ...state.savedRoutes.filter(item => item.savedId !== savedId)];
+  const savedRoutes = (existing
+    ? state.savedRoutes.map(item => item.savedId === savedId ? summary : item)
+    : [summary, ...state.savedRoutes]
+  ).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   await nextTask();
   try {
     if (state.db) await writeSavedRoute(record, savedRoutes);
@@ -668,11 +671,6 @@ async function saveRoute() {
   drawSavedRoutes();
   save();
   return true;
-}
-
-/** Перед сменой маршрута сохраняет текущий если он уже построен */
-async function rememberCurrentRoute() {
-  if (state.route && state.points.length >= 2) await saveRoute();
 }
 
 /** Сохраняет маршрут и освобождает карту для нового */
@@ -704,7 +702,6 @@ function clearRoute() {
 
 /** Открывает сохранённый маршрут */
 async function openSavedRoute(savedId) {
-  await rememberCurrentRoute();
   const summary = state.savedRoutes.find(item => item.savedId === savedId);
   if (!summary) return;
   let record = null;
