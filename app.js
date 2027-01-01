@@ -18,7 +18,9 @@ const state = {
   pendingDelete: null, savedQueue: Promise.resolve(), openSavedToken: 0, routeEpoch: 0,
   viewTouched: false, arrowFrame: 0, labelToken: 0, listToken: 0, partsDrawn: [],
   markerItems: [], prefetchTimer: 0, exampleController: null, statusError: false,
-  downloading: false, finishing: false, historyLimit: 100, persistedHistoryLimit: 20
+  downloading: false, finishing: false, historyLimit: 100, persistedHistoryLimit: 20,
+  snapControllers: new Set(), exampleMode: false, earlyEdit: false,
+  earlySettings: {speed: false, interval: false, minutes: false, layer: false}
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -99,10 +101,12 @@ async function start() {
     loadOfficialRoutes();
   });
   ui.layer.onchange = () => {
+    if (!state.viewReady) state.earlySettings.layer = true;
+    state.revision++;
     useLayer(ui.layer.value);
     if (state.db) scheduleSave();
   };
-  ui.layer.onchange();
+  useLayer(ui.layer.value);
   state.setLayer = value => {
     if (!layers[value]) return;
     ui.layer.value = value;
@@ -113,7 +117,12 @@ async function start() {
   state.line = L.layerGroup().addTo(map);
   state.labels = L.layerGroup().addTo(map);
   state.arrows = L.layerGroup().addTo(map);
-  ui.minutes.onchange = ui.interval.onchange = () => { scheduleLabels(); scheduleSave(); };
+  ui.minutes.onchange = ui.interval.onchange = event => {
+    if (!state.viewReady) state.earlySettings[event.target.id === "minutes" ? "minutes" : "interval"] = true;
+    state.revision++;
+    scheduleLabels();
+    scheduleSave();
+  };
   ui.list.addEventListener("toggle", () => {
     if (ui.list.open) renderPointList();
     else {
@@ -167,6 +176,7 @@ async function start() {
   map.on("dragstart zoomstart", () => {
     cancelPointerPrefetch();
     cancelPrefetch();
+    cancelExample();
     state.touchedMap = true;
     state.viewTouched = true;
     state.fitPending = false;
@@ -209,6 +219,8 @@ async function start() {
   };
   ui.speed.oninput = () => {
     if (!ui.speed.validity.valid) return;
+    if (!state.viewReady) state.earlySettings.speed = true;
+    state.revision++;
     state.speed = ui.speed.valueAsNumber;
     showRoute();
     scheduleLabels();
@@ -241,6 +253,7 @@ async function start() {
   if (typeof requestIdleCallback === "function") requestIdleCallback(() => loadOfficialRoutes(), {timeout: 1200});
   else setTimeout(loadOfficialRoutes, 150);
   showStatus(t("first"));
+  const wantExample = new URLSearchParams(location.search).has("example");
   let savedView = null;
   let viewApplied = false;
   let stored = null;
@@ -262,24 +275,31 @@ async function start() {
     }
   }
   const saved = stored?.draft;
-  if (!state.revision && saved) state.savedId = saved.savedId || null;
+  if (wantExample) {
+    state.exampleMode = true;
+    state.viewReady = true;
+    renderSavedRoutes();
+    drawSavedRoutes();
+    loadExample();
+    return;
+  }
+  if (!state.earlyEdit && saved) state.savedId = saved.savedId || null;
   renderSavedRoutes();
   drawSavedRoutes();
-  if (state.revision) {
+  if (state.earlyEdit) {
     state.viewReady = true;
-    if (savedView && !state.viewTouched) {
-      state.view = savedView;
-      map.setView([savedView.lat, savedView.lng], savedView.zoom, {animate: false});
-      viewApplied = true;
+    if (!savedView || state.viewTouched) {
+      rememberView();
+      saveView();
     }
-    rememberView();
     save();
-    saveView();
     return;
   }
   if (saved) {
-    state.speed = saved.speed;
-    ui.speed.value = state.speed;
+    if (!state.earlySettings.speed) {
+      state.speed = saved.speed;
+      ui.speed.value = state.speed;
+    }
     const restore = list => list.map(point => L.latLng(point));
     const points = restore(saved.points || []);
     state.history = (saved.history || []).slice(-state.historyLimit).map(restore);
@@ -289,9 +309,9 @@ async function start() {
     state.profiles = current ? saved.profiles || new Map() : new Map();
     state.elevations = current ? saved.elevations || new Map() : new Map();
     const restored = current && saved.route?.key && routeMatches(saved.route, points) ? saved.route : null;
-    if (saved.interval) ui.interval.value = saved.interval;
-    if (saved.minutes) ui.minutes.value = saved.minutes;
-    if (saved.layer && saved.layer !== ui.layer.value) state.setLayer(saved.layer);
+    if (saved.interval && !state.earlySettings.interval) ui.interval.value = saved.interval;
+    if (saved.minutes && !state.earlySettings.minutes) ui.minutes.value = saved.minutes;
+    if (saved.layer && saved.layer !== ui.layer.value && !state.earlySettings.layer) state.setLayer(saved.layer);
     if (savedView && !state.viewTouched) {
       state.view = savedView;
       map.setView([savedView.lat, savedView.lng], savedView.zoom, {animate: false});
@@ -319,10 +339,6 @@ async function start() {
   if (state.viewTouched) {
     rememberView();
     saveView();
-  }
-  if (new URLSearchParams(location.search).has("example")) {
-    loadExample();
-    return;
   }
   if (!state.touchedMap) locate(false);
 }
@@ -439,7 +455,7 @@ function openDraft() {
 
 /** Сохраняет положение и масштаб карты */
 function saveView() {
-  if (!state.db || !state.view) return;
+  if (state.exampleMode || !state.db || !state.view) return;
   try {
     state.db.transaction("routes", "readwrite").objectStore("routes").put(state.view, "view");
   } catch {}
@@ -913,6 +929,7 @@ function saveRoute(internal = false) {
 /** Сохраняет маршрут и освобождает карту для нового */
 async function finishRoute() {
   if (state.finishing || !state.route || state.points.length < 2) return;
+  cancelSnaps();
   state.finishing = true;
   ui.finish.disabled = true;
   ui.save.disabled = true;
@@ -928,6 +945,7 @@ async function finishRoute() {
     showRoute();
     return;
   }
+  cancelSnaps();
   state.routeEpoch++;
   state.openSavedToken++;
   state.savedId = null;
@@ -941,6 +959,7 @@ async function finishRoute() {
 /** Очищает текущую карту для нового маршрута */
 function clearRoute() {
   if (state.finishing) return;
+  cancelSnaps();
   state.routeEpoch++;
   state.openSavedToken++;
   state.savedId = null;
@@ -972,6 +991,7 @@ async function openSavedRoute(savedId) {
     showStatus(t("openFailed"), true);
     return;
   }
+  cancelSnaps();
   state.routeEpoch++;
   state.savedId = record.savedId;
   state.speed = record.speed || 4;
@@ -1026,6 +1046,7 @@ function deleteSavedRoute(savedId) {
     }
     state.savedRoutes = current;
     if (active) {
+      cancelSnaps();
       state.routeEpoch++;
       state.savedId = null;
       state.history.length = 0;
@@ -1087,6 +1108,7 @@ function pruneCache() {
 /** Сохраняет точки, готовый маршрут и кэш участков в одной транзакции */
 function save() {
   state.revision++;
+  if (state.exampleMode) return;
   const id = ++state.saveId;
   const points = state.points.map(point => [point.lat, point.lng]);
   const canUndo = state.history.length > 0;
@@ -1170,7 +1192,7 @@ function scheduleArrows() {
 
 /** Возвращает предыдущее или следующее состояние точек */
 function step(from, to) {
-  if (!from.length) return;
+  if (state.finishing || !from.length) return;
   pushHistory(to, state.points);
   changePoints(from.pop(), false);
 }
@@ -1267,6 +1289,15 @@ function cancelExample() {
   if (!state.exampleController) return;
   state.exampleController.abort();
   state.exampleController = null;
+  if (ui["map-status"].textContent === t("snapping")) {
+    showStatus(state.route ? t("more") : state.points.length ? t("next") : t("first"));
+  }
+}
+
+/** Отменяет все фоновые притягивания точек */
+function cancelSnaps() {
+  for (const controller of state.snapControllers) controller.abort();
+  state.snapControllers.clear();
 }
 
 /** Добавляет состояние в стек отмены с ограничением глубины */
@@ -1276,11 +1307,99 @@ function pushHistory(list, points) {
   if (list.length > limit) list.splice(0, list.length - limit);
 }
 
+/** Заменяет точку во всех состояниях, сохраняя отмену согласованной */
+function replacePointRefs(from, to) {
+  let changed = false;
+  const replaceIn = points => {
+    if (!points?.length) return;
+    let hit = false;
+    for (let i = 0; i < points.length; i++) {
+      if (points[i] === from) {
+        points[i] = to;
+        hit = true;
+      }
+    }
+    if (hit) {
+      stateKeyCache.delete(points);
+      changed = true;
+    }
+  };
+  replaceIn(state.points);
+  for (const points of state.history) replaceIn(points);
+  for (const points of state.future) replaceIn(points);
+  return changed;
+}
+
+/** Убирает подряд идущие почти совпавшие точки */
+function dedupePoints(points) {
+  if (points.length < 2) return points;
+  const result = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].distanceTo(result[result.length - 1]) >= 1) result.push(points[i]);
+  }
+  return result.length === points.length ? points : result;
+}
+
+/** Нормализует текущие точки и снимки истории */
+function normalizePointSets() {
+  const cleaned = dedupePoints(state.points);
+  let changed = false;
+  if (cleaned !== state.points) {
+    state.points = cleaned;
+    changed = true;
+  }
+  for (const list of [state.history, state.future]) {
+    for (let i = 0; i < list.length; i++) {
+      const points = list[i];
+      const next = dedupePoints(points);
+      if (next !== points) {
+        points.length = 0;
+        points.push(...next);
+        stateKeyCache.delete(points);
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+/** Заново собирает маршрут по текущим точкам после притягивания */
+function restartRouteBuild() {
+  if (state.finishing) return;
+  state.request?.abort();
+  clearTimeout(state.heightTimer);
+  state.request = new AbortController();
+  const signal = state.request.signal;
+  state.route = null;
+  state.labels.clearLayers();
+  state.arrows.clearLayers();
+  resetLine();
+  const points = state.points;
+  if (points.length < 2) {
+    showPoints();
+    showRoute();
+    showStatus(t(points.length ? "next" : "first"));
+    scheduleSave(120);
+    return;
+  }
+  const parts = points.slice(1).map((end, index) => ({
+    start: points[index], end, segment: segmentBetween(points[index], end)
+  }));
+  showParts(parts);
+  showPoints();
+  showRoute();
+  showStatus(t("routing"));
+  scheduleSave(120);
+  buildRoute(points, signal);
+}
+
 /** Открывает пример и притягивает его точки к тропам */
 async function loadExample() {
   cancelExample();
+  cancelSnaps();
   const controller = new AbortController();
   state.exampleController = controller;
+  showStatus(t("snapping"));
   let points;
   try {
     points = await Promise.all(example.map(([lat, lng]) => snapPoint(L.latLng(lat, lng), controller.signal)));
@@ -1325,16 +1444,22 @@ async function snapPoint(point, signal) {
 /** Добавляет точку сразу, а притягивание и маршрут доделывает в фоне */
 function addClickedPoint(raw) {
   if (state.finishing || state.points.at(-1)?.distanceTo(raw) < 3) return;
+  state.earlyEdit = true;
+  state.revision++;
   state.openSavedToken++;
   cancelExample();
   const prefetch = state.prefetch;
   const matches = prefetch && prefetch.raw === pointKey(raw);
-  let snapPromise = null;
   let snapped = null;
+  let snapPromise = null;
+  let snapController = null;
   if (matches) {
     state.prefetch = null;
     snapped = prefetch.snapped;
-    snapPromise = prefetch.snap;
+    if (!snapped) {
+      snapPromise = prefetch.snap;
+      snapController = prefetch.controller;
+    }
   } else {
     cancelPrefetch();
   }
@@ -1343,6 +1468,8 @@ function addClickedPoint(raw) {
     prefetch.controller.abort();
     return;
   }
+  if (!snapController) snapController = new AbortController();
+  state.snapControllers.add(snapController);
   ui.retry.hidden = true;
   state.touchedMap = true;
   state.fitPending = false;
@@ -1354,8 +1481,6 @@ function addClickedPoint(raw) {
   state.points = points;
   state.route = null;
   state.request = new AbortController();
-  const signal = state.request.signal;
-  if (matches) signal.addEventListener("abort", () => prefetch.controller.abort(), {once: true});
   state.labels.clearLayers();
   state.arrows.clearLayers();
   resetLine();
@@ -1368,25 +1493,32 @@ function addClickedPoint(raw) {
   scheduleSave(120);
   showStatus(t("snapping"));
   const finish = point => {
-    if (signal.aborted) return;
-    const last = state.points.at(-1);
-    if (!last?.equals(raw)) return;
+    state.snapControllers.delete(snapController);
+    if (snapController.signal.aborted) return;
+    const hadPoint = state.points.includes(raw);
     const finalPoint = point?.distanceTo ? point : raw;
-    if (!finalPoint.equals(raw)) {
-      state.points = [...state.points.slice(0, -1), finalPoint];
-      showPoints();
+    if (!finalPoint.equals(raw)) replacePointRefs(raw, finalPoint);
+    normalizePointSets();
+    if (!hadPoint) {
+      if (snapController === prefetch?.controller) prefetch.controller.abort();
       scheduleSave(120);
-    }
-    if (state.points.length < 2) {
-      showStatus(t("next"));
       return;
     }
-    buildRoute(state.points, signal);
-    if (matches) prefetch.controller.abort();
+    if (state.points.length < 2) {
+      showPoints();
+      showRoute();
+      showStatus(t("next"));
+      scheduleSave(120);
+      if (snapController === prefetch?.controller) prefetch.controller.abort();
+      return;
+    }
+    restartRouteBuild();
+    if (snapController === prefetch?.controller) prefetch.controller.abort();
   };
-  const snapping = snapPromise || snapPoint(raw, signal);
+  const snapping = snapPromise || snapPoint(raw, snapController.signal);
   snapping.then(finish).catch(() => {
-    if (!signal.aborted) finish(raw);
+    state.snapControllers.delete(snapController);
+    if (!snapController.signal.aborted) finish(raw);
   });
 }
 
@@ -1417,6 +1549,7 @@ function changePoints(points, remember = true, restored = null) {
   state.touchedMap = true;
   state.fitPending = false;
   cancelPrefetch();
+  points = dedupePoints(points);
   if (remember) {
     pushHistory(state.history, state.points);
     state.future.length = 0;
@@ -1424,6 +1557,8 @@ function changePoints(points, remember = true, restored = null) {
   state.request?.abort();
   clearTimeout(state.heightTimer);
   state.points = points;
+  normalizePointSets();
+  points = state.points;
   state.route = routeMatches(restored, points) ? {...restored} : null;
   state.request = new AbortController();
   state.labels.clearLayers();
@@ -1869,13 +2004,18 @@ async function buildRoute(points, signal) {
     }
   }
   const track = [];
+  const distances = [];
   let meters = 0;
   let steps = 0;
   for (const {segment} of parts) {
     meters += segment.meters;
     for (const point of segment.track) {
       const last = track.at(-1);
-      if (!last || point[0] !== last[0] || point[1] !== last[1]) track.push(point);
+      if (!last || point[0] !== last[0] || point[1] !== last[1]) {
+        track.push(point);
+        if (!last) distances.push(0);
+        else distances.push(distances[distances.length - 1] + distanceMeters(last[1], last[0], point[1], point[0]));
+      }
       steps++;
       if ((steps & 2047) === 0) {
         await nextTask();
@@ -1886,11 +2026,12 @@ async function buildRoute(points, signal) {
   }
   if (signal.aborted || state.points.length !== points.length ||
     state.points.some((item, index) => !item.equals(points[index]))) return;
+  distanceCache.set(track, distances);
   const keys = points.map(pointKey);
   const key = keys.join("|");
   const reverse = state.profiles.get([...keys].reverse().join("|"));
   const profile = state.profiles.get(key) || (reverse && [...reverse].reverse());
-  state.route = {key, keys, track, distances: trackDistances(track), meters, profile, loadingProfile: !profile};
+  state.route = {key, keys, track, distances, meters, profile, loadingProfile: !profile};
   drawRoute();
   scheduleLabels();
   showRoute();
@@ -1904,9 +2045,21 @@ async function buildRoute(points, signal) {
   state.heightTimer = setTimeout(() => loadHeights(signal), 500);
 }
 
+const latlngCache = new WeakMap();
+
+/** Преобразует координаты трека в пары Leaflet с кэшированием */
+function latlngsFor(track) {
+  const cached = latlngCache.get(track);
+  if (cached) return cached;
+  const latlngs = new Array(track.length);
+  for (let i = 0; i < track.length; i++) latlngs[i] = [track[i][1], track[i][0]];
+  latlngCache.set(track, latlngs);
+  return latlngs;
+}
+
 /** Рисует трек тонкой двойной линией с красными краями */
 function drawPart(track) {
-  const latlngs = track.map(([lon, lat]) => [lat, lon]);
+  const latlngs = latlngsFor(track);
   const style = {interactive: false, lineCap: "round", lineJoin: "round", renderer: state.routeCanvas};
   const edge = L.polyline(latlngs, {...style, color: "#d34a33", weight: 5.6}).addTo(state.line);
   const center = L.polyline(latlngs, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
