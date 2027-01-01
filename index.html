@@ -97,9 +97,13 @@
           <ol id="points"></ol>
           <button id="add-center" data-text="center"></button>
         </details>
+        <details id="saved">
+          <summary><span data-text="savedRoutes"></span> · <span id="saved-count">0</span></summary>
+          <ol id="saved-list"></ol>
+        </details>
         <div class="row links">
-          <button id="example" data-text="example"></button>
-          <button id="clear" data-text="clear" disabled></button>
+          <button id="save" data-text="save" disabled></button>
+          <button id="new" data-text="newRoute" disabled></button>
         </div>
       </div>
       <div id="map-status" role="status"></div>
@@ -121,6 +125,7 @@
   <details id="profile" hidden>
     <summary><span data-text="profile"></span> <span id="range"></span></summary>
     <div class="plot"><canvas id="chart" role="img" data-label="profile" hidden></canvas></div>
+    <div class="slope-scale" data-label="slopeHint"><span>−15%</span><i></i><span>+15%</span></div>
   </details>
 </body>
 </html>
