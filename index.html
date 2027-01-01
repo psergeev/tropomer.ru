@@ -54,7 +54,13 @@
     </div>
   </header>
   <main>
-    <div id="map" data-label="map"></div>
+    <div class="map-wrap">
+      <div id="map" data-label="map"></div>
+      <div id="map-feedback" class="map-feedback" hidden>
+        <span id="map-status" role="status" aria-live="polite"></span>
+        <button id="retry" data-text="retry" hidden></button>
+      </div>
+    </div>
     <section class="panel">
       <div class="row heading">
         <h1 data-text="heading">Пеший маршрут</h1>
@@ -106,8 +112,6 @@
           <button id="clear" data-text="clear" disabled></button>
         </div>
       </div>
-      <div id="map-status" role="status"></div>
-      <button id="retry" data-text="retry" hidden></button>
       <div id="storage" role="status"></div>
       <footer>
         <div data-text="free">Скачивание GPS-треков всегда бесплатно и без подписки</div>

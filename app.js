@@ -7,7 +7,8 @@ const example = [[60.009479, 30.217289], [60.007585, 30.209329], [60.011909, 30.
 const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
   segments: new Map(), profiles: new Map(), elevations: new Map(), pending: new Map(),
-  savedRoutes: [], savedId: null, prefetch: null, speed: 4, revision: 0, saveId: 0
+  savedRoutes: [], savedId: null, prefetch: null, speed: 4, revision: 0, saveId: 0,
+  view: null, viewReady: false, viewTimer: 0
 };
 
 if (typeof L === "undefined") showStatus(t("noMap"), true);
@@ -34,11 +35,16 @@ async function start() {
   const paths = L.layerGroup();
   const layers = {paths: L.layerGroup([standard, paths]), osm: standard, hike: hiking};
   let activeLayer;
+  let trailsLoaded = false;
   const useLayer = value => {
     activeLayer?.remove();
     activeLayer = layers[value];
     activeLayer.addTo(map);
     ui.map.classList.toggle("paths", value === "paths");
+    if (value === "paths" && !trailsLoaded) {
+      trailsLoaded = true;
+      addTrails(paths);
+    }
   };
   ui.layer.onchange = () => {
     useLayer(ui.layer.value);
@@ -50,7 +56,6 @@ async function start() {
     ui.layer.value = value;
     useLayer(value);
   };
-  addTrails(paths);
   L.control.scale({imperial: false}).addTo(map);
   state.markers = L.layerGroup().addTo(map);
   state.line = L.layerGroup().addTo(map);
@@ -59,6 +64,23 @@ async function start() {
   ui.minutes.onchange = ui.interval.onchange = () => { drawLabels(); save(); };
   map.on("zoomend", drawLabels);
   map.on("moveend", drawArrows);
+  const rememberView = () => {
+    if (!state.viewReady) return;
+    const center = map.getCenter().wrap();
+    state.view = {lat: center.lat, lng: center.lng, zoom: map.getZoom()};
+  };
+  map.on("move zoom", rememberView);
+  map.on("moveend zoomend", () => {
+    rememberView();
+    clearTimeout(state.viewTimer);
+    state.viewTimer = setTimeout(saveView, 120);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && state.view) saveView();
+  });
+  window.addEventListener("pagehide", () => {
+    if (state.view) saveView();
+  });
   ui.profile.addEventListener("toggle", () => {
     if (state.route) drawRoute();
   });
@@ -116,12 +138,20 @@ async function start() {
   new ResizeObserver(drawChart).observe(ui.chart.parentElement);
   new ResizeObserver(() => map.invalidateSize({pan: false})).observe(ui.map);
   showStatus(t("first"));
+  let savedView = null;
+  let viewApplied = false;
   try {
-    const saved = await openDraft();
+    const stored = await openDraft();
+    const saved = stored.draft;
+    if (stored.view && Number.isFinite(stored.view.lat) && Number.isFinite(stored.view.lng) &&
+      Number.isFinite(stored.view.zoom)) savedView = stored.view;
     state.savedRoutes = await readSavedRoutes();
     renderSavedRoutes();
     if (state.revision) {
+      state.viewReady = true;
+      rememberView();
       save();
+      saveView();
       return;
     }
     if (saved) {
@@ -141,16 +171,30 @@ async function start() {
       if (saved.interval) ui.interval.value = saved.interval;
       if (saved.minutes) ui.minutes.value = saved.minutes;
       if (saved.layer && saved.layer !== ui.layer.value) state.setLayer(saved.layer);
+      if (savedView) {
+        state.view = savedView;
+        map.setView([savedView.lat, savedView.lng], savedView.zoom, {animate: false});
+        viewApplied = true;
+      }
       changePoints(points, false, restored);
-      fitRoute();
-      state.fitPending = !state.route?.profile;
-      if (points.length) return;
-      state.touchedMap = false;
+      if (!savedView) fitRoute();
+      state.fitPending = !savedView && !state.route?.profile;
+      if (points.length) {
+        state.viewReady = true;
+        return;
+      }
+      state.touchedMap = Boolean(savedView);
     }
   } catch {
     ui.storage.textContent = t("unsaved");
     ui.storage.className = "error";
   }
+  if (savedView && !viewApplied) {
+    state.view = savedView;
+    map.setView([savedView.lat, savedView.lng], savedView.zoom, {animate: false});
+    state.touchedMap = true;
+  }
+  state.viewReady = true;
   if (new URLSearchParams(location.search).has("example")) {
     changePoints(example.map(([lat, lng]) => L.latLng(lat, lng)));
     fitRoute();
@@ -183,7 +227,7 @@ async function addTrails(group) {
   }
 }
 
-/** Открывает базу браузера и читает последний трек */
+/** Открывает базу браузера и читает черновик и вид карты */
 function openDraft() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("tropomer", 1);
@@ -191,11 +235,28 @@ function openDraft() {
     request.onerror = reject;
     request.onsuccess = () => {
       state.db = request.result;
-      const read = state.db.transaction("routes").objectStore("routes").get("current");
-      read.onsuccess = () => resolve(read.result);
-      read.onerror = reject;
+      const store = state.db.transaction("routes").objectStore("routes");
+      const draft = store.get("current");
+      const view = store.get("view");
+      const result = {draft: null, view: null};
+      let count = 0;
+      const done = () => {
+        if (++count === 2) resolve(result);
+      };
+      draft.onsuccess = () => { result.draft = draft.result; done(); };
+      view.onsuccess = () => { result.view = view.result; done(); };
+      draft.onerror = reject;
+      view.onerror = reject;
     };
   });
+}
+
+/** Сохраняет положение и масштаб карты */
+function saveView() {
+  if (!state.db || !state.view) return;
+  try {
+    state.db.transaction("routes", "readwrite").objectStore("routes").put(state.view, "view");
+  } catch {}
 }
 
 /** Читает сохранённые маршруты из базы браузера */
@@ -448,8 +509,11 @@ function locate(manual) {
 
 /** Меняет подпись поверх карты */
 function showStatus(message, error = false) {
-  ui["map-status"].textContent = message;
-  ui["map-status"].classList.toggle("error", error);
+  const status = ui["map-status"];
+  status.textContent = message;
+  status.classList.toggle("error", error);
+  status.classList.toggle("busy", message.includes("…"));
+  ui["map-feedback"].hidden = !message && ui.retry.hidden;
 }
 
 /** Добавляет точку в конец маршрута */

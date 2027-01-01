@@ -18,6 +18,7 @@ header { background: #19372b; padding: 10px 20px; gap: 32px; color: white; }
 .download button { border-radius: 9px 0 0 9px; }
 .download select { border-radius: 0 9px 9px 0; border-left: 1px solid #acc784; }
 main { position: relative; flex: 1; min-height: 0; isolation: isolate; }
+.map-wrap { position: absolute; inset: 0; }
 #map { position: absolute; inset: 0; background: #dfe9db; cursor: crosshair; }
 #map .leaflet-control-attribution { font-size: 10px; }
 #map .leaflet-tile-pane img { filter: saturate(1.2) contrast(1.08) brightness(1.03) hue-rotate(16deg); }
@@ -44,7 +45,14 @@ li small { display: block; color: #57665c; }
 li button { margin-left: auto; font-size: 19px; }
 .links button, #add-center { padding: 8px 0; background: transparent; color: #316749; font-size: 13px; }
 #clear, .error { color: #9f351d; }
-#map-status { margin-top: 6px; font-size: 13px; }
+.map-feedback { position: absolute; left: 50%; bottom: 14px; z-index: 500; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 7px 13px; border-radius: 999px; background: #fffefae8; box-shadow: 0 2px 12px #1a311e33, 0 0 0 1px #19372b1a; backdrop-filter: blur(4px); pointer-events: none; font-size: 13px; }
+.map-feedback #map-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-feedback #map-status.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border: 2px solid #b7c6b8; border-top-color: #235a3d; border-radius: 50%; vertical-align: -1px; animation: spin .8s linear infinite; }
+.map-feedback #map-status.error { color: #9f351d; font-weight: 600; }
+.map-feedback #retry { pointer-events: auto; padding: 5px 10px; background: #19372b; color: #fff; font-size: 12px; white-space: nowrap; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#save { background: #e4eeca; color: #19372b; }
+#save:disabled { background: transparent; }
 #storage { font-size: 11px; margin-top: 5px; }
 #storage:not(.error) { color: #596e5d; }
 #storage:empty { display: none; }
@@ -100,7 +108,7 @@ canvas { width: 100%; height: 100%; display: block; }
   .download { margin: 0; }
   .download select { padding: 4px; font-size: 12px; }
   main { display: flex; flex-direction: column; }
-  #map { position: relative; flex: 1; min-height: 0; }
+  .map-wrap { position: relative; flex: 1; min-height: 0; }
   nav { top: 8px; right: 8px; gap: 4px; }
   nav select { margin: 0; height: 34px; font-size: 12px; }
   nav button { width: 35px; height: 35px; }
@@ -116,7 +124,8 @@ canvas { width: 100%; height: 100%; display: block; }
   .actions button { padding: 6px; }
   .links { grid-column: 1 / -1; }
   .links button { padding: 3px 0; }
-  #map-status, #storage { margin: 2px 0; font-size: 11px; }
+  #storage { margin: 2px 0; font-size: 11px; }
+  .map-feedback { bottom: 10px; max-width: calc(100% - 16px); padding: 6px 11px; font-size: 11px; }
   #profile { padding: 2px 12px; }
   #map .leaflet-control-attribution { font-size: 8px; }
 }
