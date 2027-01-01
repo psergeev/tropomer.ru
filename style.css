@@ -43,7 +43,9 @@ ol { list-style: none; padding: 0; margin: 0; }
 li { padding: 5px 0; border-bottom: 1px solid #e6eae0; }
 li small { display: block; color: #57665c; }
 li button { margin-left: auto; font-size: 19px; }
-.links button, #add-center { padding: 8px 0; background: transparent; color: #316749; font-size: 13px; }
+#add-center { width: 100%; padding: 8px 0; background: transparent; color: #316749; font-size: 13px; }
+.links { gap: 8px; }
+.links button { flex: 1; padding: 9px 12px; background: transparent; color: #316749; font-size: 13px; }
 #clear, .error { color: #9f351d; }
 .map-feedback { position: absolute; left: 50%; bottom: 14px; z-index: 500; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 7px 13px; border-radius: 999px; background: #fffefae8; box-shadow: 0 2px 12px #1a311e33, 0 0 0 1px #19372b1a; backdrop-filter: blur(4px); pointer-events: none; font-size: 13px; }
 .map-feedback #map-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -52,7 +54,9 @@ li button { margin-left: auto; font-size: 19px; }
 .map-feedback #retry { pointer-events: auto; padding: 5px 10px; background: #19372b; color: #fff; font-size: 12px; white-space: nowrap; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #save { background: #e4eeca; color: #19372b; }
-#save:disabled { background: transparent; }
+#save:disabled { background: transparent; color: #87958a; }
+#clear { background: #f7efea; color: #9f351d; }
+#clear:disabled { background: transparent; }
 #storage { font-size: 11px; margin-top: 5px; }
 #storage:not(.error) { color: #596e5d; }
 #storage:empty { display: none; }
@@ -123,7 +127,7 @@ canvas { width: 100%; height: 100%; display: block; }
   .actions { margin: 0; grid-column: 1 / -1; }
   .actions button { padding: 6px; }
   .links { grid-column: 1 / -1; }
-  .links button { padding: 3px 0; }
+  .links button { padding: 8px 10px; }
   #storage { margin: 2px 0; font-size: 11px; }
   .map-feedback { bottom: 10px; max-width: calc(100% - 16px); padding: 6px 11px; font-size: 11px; }
   #profile { padding: 2px 12px; }
