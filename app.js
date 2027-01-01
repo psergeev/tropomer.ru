@@ -134,6 +134,7 @@ async function start() {
   ui.reverse.onclick = () => changePoints([...state.points].reverse());
   ui.loop.onclick = () => addPoint(state.points[0]);
   ui.save.onclick = () => saveRoute();
+  ui.finish.onclick = () => finishRoute();
   ui.clear.onclick = () => clearRoute();
   ui["confirm-cancel"].onclick = () => {
     state.pendingDelete = null;
@@ -579,12 +580,13 @@ function renderSavedRoutes() {
   }
   for (const record of state.savedRoutes) {
     const row = document.createElement("li");
-    row.className = "saved-row";
+    const active = record.savedId === state.savedId;
+    row.className = "saved-row" + (active ? " active" : "");
     const open = document.createElement("button");
     open.type = "button";
-    open.className = "saved-open" + (record.savedId === state.savedId ? " active" : "");
+    open.className = "saved-open" + (active ? " active" : "");
     open.style.setProperty("--route-color", record.color || savedColors[0]);
-    if (record.savedId === state.savedId) open.setAttribute("aria-current", "true");
+    if (active) open.setAttribute("aria-current", "true");
     const dot = document.createElement("span");
     dot.className = "saved-dot";
     const main = document.createElement("span");
@@ -594,6 +596,12 @@ function renderSavedRoutes() {
     title.title = title.textContent;
     const date = document.createElement("small");
     date.textContent = formatRouteDate(record.createdAt);
+    if (active) {
+      const badge = document.createElement("span");
+      badge.className = "saved-current";
+      badge.textContent = t("currentRoute");
+      date.append(" ", badge);
+    }
     main.append(title, date);
     const stats = document.createElement("span");
     stats.className = "saved-stats";
@@ -623,7 +631,7 @@ function renderSavedRoutes() {
 
 /** Сохраняет текущий маршрут или обновляет уже сохранённый */
 async function saveRoute() {
-  if (!state.route || state.points.length < 2) return;
+  if (!state.route || state.points.length < 2) return false;
   const existing = state.savedRoutes.find(item => item.savedId === state.savedId);
   const savedId = existing ? existing.savedId : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let name = existing?.name || formatRouteName();
@@ -651,7 +659,7 @@ async function saveRoute() {
   try {
     if (state.db) await writeSavedRoute(record, savedRoutes);
   } catch {
-    return;
+    return false;
   }
   state.savedId = savedId;
   state.savedRoutes = savedRoutes;
@@ -659,11 +667,30 @@ async function saveRoute() {
   renderSavedRoutes();
   drawSavedRoutes();
   save();
+  return true;
 }
 
 /** Перед сменой маршрута сохраняет текущий если он уже построен */
 async function rememberCurrentRoute() {
   if (state.route && state.points.length >= 2) await saveRoute();
+}
+
+/** Сохраняет маршрут и освобождает карту для нового */
+async function finishRoute() {
+  if (!state.route || state.points.length < 2) return;
+  ui.finish.disabled = true;
+  ui.save.disabled = true;
+  const saved = await saveRoute();
+  if (!saved) {
+    showRoute();
+    return;
+  }
+  state.savedId = null;
+  state.history.length = 0;
+  state.future.length = 0;
+  changePoints([], false);
+  renderSavedRoutes();
+  showStatus(t("routeFinished"));
 }
 
 /** Очищает текущую карту для нового маршрута */
@@ -1737,6 +1764,7 @@ function showRoute() {
   const profile = route?.profile;
   ui.export.disabled = !route;
   ui.save.disabled = !route;
+  ui.finish.disabled = !route;
   ui.distance.textContent = route ? formatDistance(route.meters) : "—";
   const minutes = route ? Math.max(1, Math.round(route.meters * 60 / (state.speed * 1000))) : 0;
   ui.time.textContent = formatTime(minutes);

@@ -35,11 +35,11 @@
   <link rel="dns-prefetch" href="//valhalla1.openstreetmap.de">
   <link rel="dns-prefetch" href="//brouter.de">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js"></script>
-  <script defer src="i18n.js?v=4"></script>
-  <script defer src="app.js?v=4"></script>
+  <script defer src="i18n.js?v=5"></script>
+  <script defer src="app.js?v=5"></script>
 </head>
 <body>
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -56,6 +56,7 @@
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
     <symbol id="icon-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3"/><path d="M8 21v-7h8v7"/></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="m6 7 1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
   </svg>
   <header>
     <div class="brand"><img src="favicon.svg" width="42" height="42" alt=""><span data-text="brand"></span></div>
@@ -122,6 +123,7 @@
           <summary><span data-text="savedRoutes"></span> · <span id="saved-count">0</span></summary>
           <ol id="saved-list"></ol>
         </details>
+        <button id="finish" class="finish-button" disabled><svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg><span data-text="finishRoute"></span></button>
         <div class="row links">
           <button id="save" disabled><svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg><span data-text="save"></span></button>
           <button id="clear" disabled><svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span data-text="clear"></span></button>
