@@ -64,7 +64,7 @@ nav button { width: 42px; height: 42px; padding: 0; font-size: 24px; }
 nav select { height: 42px; margin-bottom: 6px; }
 .number { display: grid; place-items: center; border-radius: 50%; color: white; background: #22563c; font: bold 12px system-ui; }
 .number { width: 26px; height: 26px; }
-.marker { position: relative; display: grid; place-items: center; }
+.marker { display: grid; place-items: center; }
 .marker::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #83908a; border: 2px solid white; box-shadow: 0 1px 3px #19372b66; }
 .marker.start::before { background: #24814b; }
 .marker.finish::before { background: #c44421; }
