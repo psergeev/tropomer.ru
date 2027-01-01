@@ -20,7 +20,8 @@ const state = {
   markerItems: [], prefetchTimer: 0, exampleController: null, statusError: false,
   downloading: false, finishing: false, historyLimit: 100, persistedHistoryLimit: 20,
   snapControllers: new Set(), exampleMode: false, earlyEdit: false,
-  earlySettings: {speed: false, interval: false, minutes: false, layer: false}
+  earlySettings: {speed: false, interval: false, minutes: false, layer: false},
+  focusSavedOnBuild: false
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -177,6 +178,7 @@ async function start() {
     cancelPointerPrefetch();
     cancelPrefetch();
     cancelExample();
+    state.focusSavedOnBuild = false;
     state.touchedMap = true;
     state.viewTouched = true;
     state.fitPending = false;
@@ -1010,6 +1012,8 @@ async function openSavedRoute(savedId) {
   const restored = current && record.route?.key && routeMatches(record.route, points) ? record.route : null;
   changePoints(points, false, restored);
   state.fitPending = false;
+  focusCurrentRoute();
+  state.focusSavedOnBuild = !state.route;
   renderSavedRoutes();
 }
 
@@ -1444,6 +1448,7 @@ async function snapPoint(point, signal) {
 /** Добавляет точку сразу, а притягивание и маршрут доделывает в фоне */
 function addClickedPoint(raw) {
   if (state.finishing || state.points.at(-1)?.distanceTo(raw) < 3) return;
+  state.focusSavedOnBuild = false;
   state.earlyEdit = true;
   state.revision++;
   state.openSavedToken++;
@@ -1543,6 +1548,7 @@ function prefetchPoint(point) {
 /** Меняет набор точек без повторной прокладки готовых участков */
 function changePoints(points, remember = true, restored = null) {
   if (state.finishing) return;
+  state.focusSavedOnBuild = false;
   state.openSavedToken++;
   cancelExample();
   ui.retry.hidden = true;
@@ -1715,6 +1721,31 @@ async function showPoints() {
   ui.reverse.disabled = count < 2;
   ui.loop.disabled = count < 2 || closed || points[0].distanceTo(points.at(-1)) < 3;
   renderPointList();
+}
+
+/** Центрирует карту на текущем маршруте, сохраняя установленный масштаб */
+function focusCurrentRoute() {
+  if (!state.map) return;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  const extend = (lat, lng) => {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+  };
+  const track = state.route?.track;
+  if (track?.length) {
+    for (let i = 0; i < track.length; i++) extend(track[i][1], track[i][0]);
+  } else {
+    for (const point of state.points) extend(point.lat, point.lng);
+  }
+  if (!Number.isFinite(minLat)) return;
+  state.map.setView([(minLat + maxLat) / 2, (minLng + maxLng) / 2], state.map.getZoom(), {animate: false});
+  state.viewTouched = true;
+  state.fitPending = false;
 }
 
 /** Помещает маршрут или его опорные точки в границы карты */
@@ -1999,6 +2030,7 @@ async function buildRoute(points, signal) {
       state.points.some((point, index) => !point.equals(points[index]))) return;
     const failed = parts.findIndex(part => !part.segment);
     if (failed >= 0) {
+      state.focusSavedOnBuild = false;
       showStatus(t("failedPart") + " " + (failed + 1) + "–" + (failed + 2) + ". " + t("noRoute"), true, true);
       return;
     }
@@ -2035,6 +2067,10 @@ async function buildRoute(points, signal) {
   drawRoute();
   scheduleLabels();
   showRoute();
+  if (state.focusSavedOnBuild) {
+    state.focusSavedOnBuild = false;
+    focusCurrentRoute();
+  }
   if (profile) keepRouteHeights(state.route, profile);
   save();
   if (profile) {
