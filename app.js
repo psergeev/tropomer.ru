@@ -513,15 +513,30 @@ function deleteSavedRecord(savedId, items) {
 
 /** Придумывает название нового сохранённого маршрута */
 function formatRouteName() {
-  const date = new Intl.DateTimeFormat(locale, {
+  return t("routeName");
+}
+
+/** Форматирует дату сохранённого маршрута */
+function formatRouteDate(timestamp) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
-  }).format(new Date());
-  return t("routeName") + " · " + date;
+  }).format(date);
+}
+
+/** Показывает короткое название без старой даты в строке */
+function savedRouteTitle(record) {
+  const name = record.name || t("routeName");
+  const index = name.indexOf(" · ");
+  if (index <= 0) return name;
+  const suffix = name.slice(index + 3).match(/\s+\(\d+\)$/)?.[0] || "";
+  return name.slice(0, index) + suffix;
 }
 
 /** Показывает список сохранённых маршрутов */
 function renderSavedRoutes() {
-  ui["saved-count"].textContent = state.savedRoutes.length;
+  ui["saved-count"].textContent = String(state.savedRoutes.length);
   ui["saved-list"].replaceChildren();
   if (!state.savedRoutes.length) {
     const empty = document.createElement("li");
@@ -532,17 +547,32 @@ function renderSavedRoutes() {
   }
   for (const record of state.savedRoutes) {
     const row = document.createElement("li");
+    row.className = "saved-row";
     const open = document.createElement("button");
     open.type = "button";
     open.className = "saved-open" + (record.savedId === state.savedId ? " active" : "");
+    open.style.setProperty("--route-color", record.color || savedColors[0]);
     if (record.savedId === state.savedId) open.setAttribute("aria-current", "true");
+    const dot = document.createElement("span");
+    dot.className = "saved-dot";
+    const main = document.createElement("span");
+    main.className = "saved-main";
     const title = document.createElement("strong");
-    title.textContent = record.name || t("routeName");
-    const info = document.createElement("small");
+    title.textContent = savedRouteTitle(record);
+    title.title = title.textContent;
+    const date = document.createElement("small");
+    date.textContent = formatRouteDate(record.createdAt);
+    main.append(title, date);
+    const stats = document.createElement("span");
+    stats.className = "saved-stats";
     const meters = Number(record.meters);
     const minutes = meters > 0 ? Math.max(1, Math.round(meters * 60 / ((record.speed || state.speed) * 1000))) : 0;
-    info.textContent = meters > 0 ? formatDistance(meters) + " · " + formatTime(minutes) : "";
-    open.append(title, info);
+    const distance = document.createElement("strong");
+    distance.textContent = meters > 0 ? formatDistance(meters) : "";
+    const time = document.createElement("small");
+    time.textContent = meters > 0 ? formatTime(minutes) : "";
+    stats.append(distance, time);
+    open.append(dot, main, stats);
     open.onclick = () => openSavedRoute(record.savedId);
     const remove = document.createElement("button");
     remove.type = "button";

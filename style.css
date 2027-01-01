@@ -115,8 +115,13 @@ nav select { height: 42px; margin-bottom: 6px; padding: 8px 27px 8px 10px; }
 #labels select { padding: 5px 27px 5px 8px; }
 #saved-list li { gap: 6px; }
 #saved-list .saved-empty { color: #57665c; font-size: 12px; padding: 4px 0; }
-.saved-open { flex: 1; min-width: 0; margin-left: 0; padding: 3px 0; background: transparent; text-align: left; font-weight: 600; }
-.saved-open strong { display: block; }
+.saved-open { flex: 1; min-width: 0; margin-left: 0; padding: 6px 0; background: transparent; text-align: left; display: grid; grid-template-columns: 8px minmax(0, 1fr) 86px; align-items: center; gap: 8px; font-weight: 600; }
+.saved-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--route-color); }
+.saved-main, .saved-stats { min-width: 0; display: grid; gap: 1px; }
+.saved-main strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.saved-main small, .saved-stats small { color: #57665c; font-size: 11px; font-weight: 400; line-height: 1.25; white-space: nowrap; }
+.saved-stats { text-align: right; font-variant-numeric: tabular-nums; }
+.saved-stats strong { font-size: 13px; font-weight: 600; line-height: 1.25; white-space: nowrap; }
 .saved-open.active { color: #22563c; }
 .saved-remove { padding: 4px 6px; }
 #profile { padding: 3px 20px; }
