@@ -41,7 +41,6 @@ const strings = {
   hour: ["1 ч", "1 h"],
   center: ["В центре карты", "At map centre"],
   clear: ["Очистить", "Clear"],
-  example: ["Открыть пример", "Try example"],
   save: ["Сохранить", "Save"],
   finishRoute: ["Завершить маршрут", "Finish route"],
   routeFinished: ["Маршрут сохранён · можно строить новый", "Route saved · start a new one"],
@@ -81,9 +80,14 @@ const strings = {
   noMap: ["Карта недоступна. Проверьте подключение", "Map unavailable. Check your connection"],
   noLocation: ["Геолокация недоступна. Нужны HTTPS и разрешение браузера", "Location requires HTTPS and browser permission"],
   saved: ["Сохранено в этом браузере", "Saved in this browser"],
+  savedMemory: ["Сохранено до закрытия вкладки", "Saved until the tab is closed"],
+  saveFailed: ["Не удалось сохранить маршрут", "Could not save route"],
+  deleteFailed: ["Не удалось удалить маршрут", "Could not delete route"],
+  openFailed: ["Не удалось открыть маршрут", "Could not open route"],
   saving: ["Сохраняем…", "Saving…"],
   unsaved: ["Автосохранение недоступно", "Autosave unavailable"],
-  cleared: ["Маршрут очищен · можно отменить", "Route cleared · undo available"],
+  cleared: ["Маршрут очищен", "Route cleared"],
+  clearedUndo: ["Маршрут очищен · можно отменить", "Route cleared · undo available"],
   failedPart: ["Участок", "Section"],
   issue: ["Ошибка на карте", "Report map issue"]
 };
@@ -95,8 +99,44 @@ function t(key) {
 
 document.documentElement.lang = language;
 document.title = t("title");
+const meta = {
+  ru: {
+    description: "Постройте пеший маршрут по точкам на карте, узнайте длину, время в пути и набор высоты. Скачивайте GPS-треки в GPX и KML бесплатно и без подписки.",
+    ogTitle: "Тропомер — планировщик пеших маршрутов",
+    ogDescription: "Походная карта, расчёт времени и профиль высот. Скачать GPX и KML всегда можно бесплатно.",
+    ogLocale: "ru_RU",
+    name: "Тропомер",
+    ldDescription: "Планировщик пеших маршрутов по тропам с профилем высот и экспортом GPS-треков в GPX и KML."
+  },
+  en: {
+    description: "Build a hiking route point by point on the map, check distance, moving time and elevation gain. Download GPS tracks as GPX and KML for free, with no subscription.",
+    ogTitle: "Tropomer — hiking route planner",
+    ogDescription: "Hiking map, time estimates and elevation profile. Download GPX and KML for free.",
+    ogLocale: "en_US",
+    name: "Tropomer",
+    ldDescription: "Hiking route planner with elevation profile and GPX/KML export."
+  }
+}[language === "ru" ? "ru" : "en"];
+const setMeta = (selector, value) => {
+  const node = document.querySelector(selector);
+  if (node) node.setAttribute("content", value);
+};
+setMeta('meta[name="description"]', meta.description);
+setMeta('meta[property="og:title"]', meta.ogTitle);
+setMeta('meta[property="og:description"]', meta.ogDescription);
+setMeta('meta[property="og:locale"]', meta.ogLocale);
+const ld = document.querySelector('script[type="application/ld+json"]');
+if (ld) {
+  try {
+    const data = JSON.parse(ld.textContent);
+    data.name = meta.name;
+    data.description = meta.ldDescription;
+    ld.textContent = JSON.stringify(data);
+  } catch {}
+}
 for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
 for (const node of document.querySelectorAll("[data-label]")) {
-  node.title = t(node.dataset.label);
-  node.setAttribute("aria-label", node.title);
+  const label = t(node.dataset.label);
+  if (!node.hasAttribute("data-no-title")) node.title = label;
+  node.setAttribute("aria-label", label);
 }

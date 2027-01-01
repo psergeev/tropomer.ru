@@ -13,7 +13,8 @@ select::-ms-expand { display: none; }
 button, select, summary { cursor: pointer; font-weight: 600; }
 button:hover:enabled, select:hover { filter: brightness(.94); }
 button:disabled { opacity: .48; cursor: default; }
-:focus-visible { outline: 3px solid #ee8550; outline-offset: 1px; }
+:focus-visible { outline: 3px solid #a13a12; outline-offset: 1px; }
+header :focus-visible { outline-color: #fff3d6; }
 [hidden] { display: none !important; }
 header, .brand, .history, .download, .row, .actions, li { display: flex; align-items: center; gap: 8px; }
 header { background: #19372b; padding: 10px 20px; gap: 32px; color: white; }
@@ -61,7 +62,7 @@ li button { margin-left: auto; display: flex; align-items: center; justify-conte
 li button .icon { width: 16px; height: 16px; }
 #add-center { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 0; background: transparent; color: #316749; font-size: 13px; }
 #add-center .icon { width: 16px; height: 16px; }
-.finish-button { width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; background: #dcefad; color: #19372b; font-size: 13px; margin-bottom: 6px; }
+.finish-button { grid-column: 1 / -1; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; background: #dcefad; color: #19372b; font-size: 13px; margin-bottom: 6px; }
 .finish-button .icon { width: 16px; height: 16px; }
 .links { gap: 8px; }
 .links button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px; background: transparent; color: #316749; font-size: 13px; }
@@ -102,6 +103,8 @@ nav select { height: 42px; margin-bottom: 6px; padding: 8px 27px 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .marker.last::after { animation: none; transform: scale(1.3); opacity: .55; }
+  .map-feedback #map-status.busy::before { animation: none; }
+  #collapse .icon, summary::before { transition: none; }
 }
 .milestone { pointer-events: none; display: grid; place-items: center; }
 .milestone span { white-space: nowrap; padding: 2px 9px; color: #1b2b22; background: #fff; border: 2px solid #1b2b22; border-radius: 10px; font: 700 12px/1.25 "Segoe UI", sans-serif; box-shadow: 0 1px 2px #00000033; }
@@ -109,7 +112,7 @@ nav select { height: 42px; margin-bottom: 6px; padding: 8px 27px 8px 10px; }
 .direction { pointer-events: none; filter: drop-shadow(0 0 1px #c6412c) drop-shadow(0 0 1px #c6412c) drop-shadow(0 1px 1px #00000035); }
 .direction i { display: block; width: 13px; height: 13px; background: white; clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%); }
 .official-route-label { pointer-events: none; background: transparent; border: 0; }
-.official-route-label span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; background: #fffefaf2; color: #19372b; box-shadow: 0 1px 2px #0000002e, 0 0 0 1px #19372b14; font: 650 11px/1.25 "Segoe UI", sans-serif; white-space: nowrap; }
+.official-route-label span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; background: #fffefaf2; color: #19372b; box-shadow: 0 1px 2px #0000002e, 0 0 0 1px #19372b14; font: 650 11px/1.25 "Segoe UI", sans-serif; white-space: nowrap; max-width: min(230px, 50vw); overflow: hidden; text-overflow: ellipsis; }
 .official-route-label span::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--route-color); }
 .hide-official-labels .official-route-label { display: none; }
 #labels, #saved { grid-column: 1 / -1; }
@@ -173,7 +176,8 @@ canvas { width: 100%; height: 100%; display: block; }
   .links { grid-column: 1 / -1; }
   .links button { padding: 8px 10px; }
   #storage { margin: 2px 0; font-size: 11px; }
-  .map-feedback { bottom: 10px; max-width: calc(100% - 16px); padding: 6px 11px; font-size: 11px; }
+  .map-feedback { bottom: 10px; max-width: calc(100% - 16px); padding: 6px 11px; font-size: 11px; border-radius: 12px; align-items: flex-start; }
+  .map-feedback #map-status { white-space: normal; overflow: visible; text-overflow: clip; }
   #profile { padding: 2px 12px; }
   #map .leaflet-control-attribution { font-size: 8px; }
 }
