@@ -726,8 +726,7 @@ async function openSavedRoute(savedId) {
   state.elevations = new Map(record.elevations || []);
   const restored = record.route?.key && routeMatches(record.route, points) ? record.route : null;
   changePoints(points, false, restored);
-  fitRoute();
-  state.fitPending = !state.route?.profile;
+  state.fitPending = false;
   renderSavedRoutes();
 }
 
