@@ -3,74 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Тропомер — планировщик маршрутов</title>
+  <title>Тропомер</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="i18n.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
-  <header class="top">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">⌁</span> Тропомер</div>
-    <span class="top-divider"></span>
-    <span class="top-name">Планировщик маршрутов</span>
-    <span class="top-mode"><span></span> Пеший маршрут</span>
+  <header>
+    <div class="brand"><img src="favicon.svg" width="42" height="42" alt=""><span data-text="brand"></span></div>
+    <div class="history">
+      <button id="undo" data-label="undo" disabled>↶ <span data-text="undo"></span></button>
+      <button id="redo" data-label="redo" disabled>↷ <span data-text="redo"></span></button>
+    </div>
+    <div class="download">
+      <button id="export" data-label="download" disabled>↓ <span data-text="download"></span></button>
+      <select id="format" data-label="format"><option>GPX</option><option>KML</option></select>
+    </div>
   </header>
-  <main class="workspace">
-    <aside class="sidebar" aria-labelledby="heading">
-      <div class="intro">
-        <h1 id="heading">Новый<br>маршрут<span>.</span></h1>
-        <p>Поставьте точки на карте. Маршрут пройдёт по пешеходным дорожкам и тропинкам.</p>
+  <main>
+    <div id="map" data-label="map"></div>
+    <section class="panel">
+      <div class="row heading">
+        <h1 data-text="heading"></h1>
+        <button id="collapse" data-label="collapse" aria-expanded="true" aria-controls="body">⌃</button>
       </div>
-      <div class="section-title">
-        <h2>Точки маршрута <span id="point-count">0</span></h2>
-        <button id="clear" class="text-button" disabled>Очистить</button>
-      </div>
-      <div class="point-panel">
-        <ol id="points"></ol>
-        <button id="add-center" class="add-point"><span aria-hidden="true">+</span> Добавить точку в центре карты</button>
-      </div>
-      <div class="sidebar-tools">
-        <button id="undo" class="text-button" disabled>↶&nbsp; Отменить</button>
-        <button id="example" class="text-button">Открыть пример ↗</button>
-      </div>
-      <div class="download">
-        <label for="format">Формат GPS-трека</label>
-        <div class="download-row">
-          <select id="format" aria-label="Формат трека"><option>GPX</option><option>KML</option></select>
-          <button id="export" disabled><span aria-hidden="true">↓</span> Скачать трек</button>
+      <dl>
+        <div><dt data-text="distance"></dt><dd id="distance">—</dd></div>
+        <div><dt data-text="time"></dt><dd id="time">—</dd></div>
+        <div><dt data-text="up"></dt><dd id="ascent">—</dd></div>
+        <div><dt data-text="down"></dt><dd id="descent">—</dd></div>
+      </dl>
+      <div id="body">
+        <label class="row speed"><span data-text="speed"></span><span><input id="speed" type="number" min="0.5" max="15" step="0.1" value="4" required> <span data-text="kmh"></span></span></label>
+        <div class="actions">
+          <button id="reverse" disabled>⇄ <span data-text="reverse"></span></button>
+          <button id="loop" disabled>⤾ <span data-text="loop"></span></button>
+        </div>
+        <details id="list">
+          <summary><span data-text="points"></span> · <span id="point-count">0</span></summary>
+          <ol id="points"></ol>
+          <button id="add-center" data-text="center"></button>
+        </details>
+        <div class="row links">
+          <button id="example" data-text="example"></button>
+          <button id="clear" data-text="clear" disabled></button>
         </div>
       </div>
-    </aside>
-    <section class="view" aria-label="Карта и параметры маршрута">
-      <div class="map-frame">
-        <div id="map" aria-label="Карта маршрута"></div>
-        <div id="map-status" role="status">Нажмите на карту, чтобы поставить точку</div>
-        <nav class="map-tools" aria-label="Управление картой">
-          <div class="zoom">
-            <button id="zoom-in" title="Приблизить" aria-label="Приблизить">+</button>
-            <button id="zoom-out" title="Отдалить" aria-label="Отдалить">−</button>
-          </div>
-          <button id="locate" title="Моё местоположение" aria-label="Моё местоположение">◎</button>
-          <button id="fit" title="Показать весь маршрут" aria-label="Показать весь маршрут" disabled>⛶</button>
-        </nav>
-      </div>
-      <section class="details" aria-labelledby="profile-title">
-        <dl class="stats">
-          <div><dt>Дистанция</dt><dd id="distance">—</dd></div>
-          <div><dt>Набор высоты</dt><dd id="ascent">—</dd></div>
-          <div><dt>Сброс высоты</dt><dd id="descent">—</dd></div>
-          <div><dt>Время в пути</dt><dd id="time">—</dd></div>
-        </dl>
-        <div class="profile">
-          <div class="profile-title"><h2 id="profile-title">Профиль высот</h2><span id="range"></span></div>
-          <div class="plot">
-            <canvas id="chart" role="img" aria-label="График высоты вдоль маршрута" hidden></canvas>
-            <p id="chart-empty">Появится после построения маршрута</p>
-          </div>
-        </div>
-      </section>
+      <div id="map-status" role="status"></div>
+      <div id="storage" role="status"></div>
     </section>
+    <nav>
+      <select id="layer" data-label="layer"><option value="hike" data-text="hike"></option><option value="osm" data-text="osm"></option></select>
+      <button id="zoom-in" data-label="zoomIn">+</button>
+      <button id="zoom-out" data-label="zoomOut">−</button>
+      <button id="locate" data-label="locate">◎</button>
+      <button id="fit" data-label="fit" disabled>⛶</button>
+    </nav>
   </main>
+  <details id="profile" open hidden>
+    <summary><span data-text="profile"></span> <span id="range"></span></summary>
+    <div class="plot"><canvas id="chart" role="img" data-label="profile" hidden></canvas></div>
+  </details>
 </body>
 </html>

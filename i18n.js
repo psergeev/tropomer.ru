@@ -1,0 +1,71 @@
+"use strict";
+
+const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+const language = languages.map(code => code.split("-")[0]).find(code => ["ru", "en"].includes(code)) || "en";
+const locale = language === "ru" ? "ru-RU" : "en-GB";
+const number = new Intl.NumberFormat(locale, {maximumFractionDigits: 2});
+const strings = {
+  brand: ["Тропомер", "Tropomer"],
+  heading: ["Пеший маршрут", "Hiking route"],
+  undo: ["Отменить", "Undo"],
+  redo: ["Повторить", "Redo"],
+  download: ["Скачать", "Download"],
+  format: ["Формат трека", "Track format"],
+  map: ["Карта маршрута", "Route map"],
+  collapse: ["Свернуть или раскрыть панель", "Toggle route details"],
+  distance: ["Дистанция", "Distance"],
+  time: ["В пути", "Moving time"],
+  up: ["Набор", "Ascent"],
+  down: ["Сброс", "Descent"],
+  speed: ["Скорость ходьбы", "Walking speed"],
+  kmh: ["км/ч", "km/h"],
+  km: ["км", "km"],
+  m: ["м", "m"],
+  h: ["ч", "h"],
+  min: ["мин", "min"],
+  reverse: ["Развернуть", "Reverse"],
+  loop: ["Замкнуть", "Close loop"],
+  points: ["Точки", "Waypoints"],
+  center: ["+ В центре карты", "+ At map centre"],
+  clear: ["Очистить", "Clear"],
+  example: ["Открыть пример", "Try example"],
+  layer: ["Вид карты", "Map style"],
+  hike: ["Походная", "Hiking"],
+  osm: ["Обычная", "Standard"],
+  zoomIn: ["Приблизить", "Zoom in"],
+  zoomOut: ["Отдалить", "Zoom out"],
+  locate: ["Моё местоположение", "My location"],
+  fit: ["Весь маршрут", "Fit route"],
+  profile: ["Профиль высот", "Elevation profile"],
+  start: ["Старт", "Start"],
+  end: ["Финиш", "Finish"],
+  point: ["Точка", "Waypoint"],
+  remove: ["Удалить точку", "Remove waypoint"],
+  first: ["Нажмите на карту, чтобы поставить старт", "Click the map to set your start"],
+  next: ["Нажмите на карту, чтобы проложить путь", "Click the map to build your route"],
+  more: ["Добавляйте точки или перетаскивайте их", "Add points or drag them to adjust"],
+  routing: ["Прокладываем маршрут…", "Finding a trail…"],
+  elevation: ["Уточняем высоты…", "Loading elevations…"],
+  noRoute: ["Путь не найден. Проверьте сеть или сдвиньте точки ближе к тропе", "No route. Check your connection or move points closer to a trail"],
+  noHeight: ["Высоты недоступны. Можно скачать трек без высот", "Elevation unavailable. You can download the track without heights"],
+  noMap: ["Карта недоступна. Проверьте подключение", "Map unavailable. Check your connection"],
+  noLocation: ["Геолокация недоступна. Нужны HTTPS и разрешение браузера", "Location requires HTTPS and browser permission"],
+  saved: ["Сохранено в этом браузере", "Saved in this browser"],
+  saving: ["Сохраняем…", "Saving…"],
+  unsaved: ["Автосохранение недоступно", "Autosave unavailable"],
+  cleared: ["Маршрут удалён из браузера", "Route cleared from this browser"],
+  issue: ["Ошибка на карте", "Report map issue"]
+};
+
+/** Берёт строку активного языка */
+function t(key) {
+  return strings[key][language === "ru" ? 0 : 1];
+}
+
+document.documentElement.lang = language;
+document.title = t("brand") + " · " + t("heading");
+for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
+for (const node of document.querySelectorAll("[data-label]")) {
+  node.title = t(node.dataset.label);
+  node.setAttribute("aria-label", node.title);
+}
