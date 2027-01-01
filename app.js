@@ -12,7 +12,7 @@ const state = {
   arrowToken: 0, chartFrame: 0, labelFrame: 0, pointsToken: 0, resizeFrame: 0,
   routeCanvas: null, officialCanvas: null, officialLayer: null, officialLabels: null,
   officialLoading: false, officialLoaded: false, savedCanvas: null, savedLayer: null,
-  savedToken: 0
+  savedHighlightCanvas: null, savedHighlightLayer: null, savedToken: 0
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -29,7 +29,7 @@ async function start() {
   const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true}).setView(city, 12);
   state.map = map;
   state.routeCanvas = L.canvas({padding: 0.5});
-  for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360], ["savedRoutes", 370]]) {
+  for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360], ["savedRoutes", 370], ["savedHighlight", 450]]) {
     const pane = map.createPane(name);
     pane.style.zIndex = String(zIndex);
     pane.style.pointerEvents = "none";
@@ -39,6 +39,8 @@ async function start() {
   state.officialLabels = L.layerGroup().addTo(map);
   state.savedCanvas = L.canvas({pane: "savedRoutes", padding: 0.5});
   state.savedLayer = L.layerGroup().addTo(map);
+  state.savedHighlightCanvas = L.canvas({pane: "savedHighlight", padding: 0.5});
+  state.savedHighlightLayer = L.layerGroup().addTo(map);
   map.attributionControl.setPrefix(false);
   const credits = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const standard = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -421,10 +423,26 @@ function savedSummary(record) {
   };
 }
 
+/** Подсвечивает сохранённый маршрут на карте при наведении на строку */
+function highlightSavedRoute(savedId) {
+  state.savedHighlightLayer?.clearLayers();
+  const route = state.savedRoutes.find(item => item.savedId === savedId);
+  if (!route?.path?.length || !state.savedHighlightCanvas) return;
+  const style = {renderer: state.savedHighlightCanvas, interactive: false, lineCap: "round", lineJoin: "round"};
+  L.polyline(route.path, {...style, color: "#fffdf2", weight: 6.5, opacity: .9}).addTo(state.savedHighlightLayer);
+  L.polyline(route.path, {...style, color: route.color || savedColors[0], weight: 3.8, opacity: 1}).addTo(state.savedHighlightLayer);
+}
+
+/** Убирает подсветку сохранённого маршрута */
+function clearSavedHighlight() {
+  state.savedHighlightLayer?.clearLayers();
+}
+
 /** Рисует сохранённые маршруты простыми линиями без подписей и маркеров */
 function drawSavedRoutes() {
   const token = ++state.savedToken;
   state.savedLayer?.clearLayers();
+  state.savedHighlightLayer?.clearLayers();
   const routes = state.savedRoutes.filter(item => Array.isArray(item.path) && item.path.length >= 2);
   if (!routes.length || !state.savedCanvas) return;
   const draw = async () => {
@@ -574,6 +592,10 @@ function renderSavedRoutes() {
     stats.append(distance, time);
     open.append(dot, main, stats);
     open.onclick = () => openSavedRoute(record.savedId);
+    open.addEventListener("mouseenter", () => highlightSavedRoute(record.savedId));
+    open.addEventListener("mouseleave", clearSavedHighlight);
+    open.addEventListener("focus", () => highlightSavedRoute(record.savedId));
+    open.addEventListener("blur", clearSavedHighlight);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "saved-remove";
