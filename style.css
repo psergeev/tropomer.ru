@@ -64,6 +64,7 @@ li button .icon { width: 16px; height: 16px; }
 #add-center .icon { width: 16px; height: 16px; }
 .finish-button { grid-column: 1 / -1; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 12px; background: #dcefad; color: #19372b; font-size: 13px; margin-bottom: 6px; }
 .finish-button .icon { width: 16px; height: 16px; }
+.finish-button:disabled { background: transparent; color: #87958a; }
 .links { gap: 8px; }
 .links button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px; background: transparent; color: #316749; font-size: 13px; }
 .links .icon { width: 16px; height: 16px; }

@@ -21,7 +21,7 @@ const state = {
   downloading: false, finishing: false, historyLimit: 100, persistedHistoryLimit: 20,
   snapControllers: new Set(), exampleMode: false, earlyEdit: false,
   earlySettings: {speed: false, interval: false, minutes: false, layer: false},
-  focusSavedOnBuild: false
+  focusSavedOnBuild: false, savedDirty: false
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -104,7 +104,9 @@ async function start() {
   ui.layer.onchange = () => {
     if (!state.viewReady) state.earlySettings.layer = true;
     state.revision++;
+    state.savedDirty = true;
     useLayer(ui.layer.value);
+    updateActionButtons();
     if (state.db) scheduleSave();
   };
   useLayer(ui.layer.value);
@@ -121,7 +123,9 @@ async function start() {
   ui.minutes.onchange = ui.interval.onchange = event => {
     if (!state.viewReady) state.earlySettings[event.target.id === "minutes" ? "minutes" : "interval"] = true;
     state.revision++;
+    state.savedDirty = true;
     scheduleLabels();
+    updateActionButtons();
     scheduleSave();
   };
   ui.list.addEventListener("toggle", () => {
@@ -223,6 +227,7 @@ async function start() {
     if (!ui.speed.validity.valid) return;
     if (!state.viewReady) state.earlySettings.speed = true;
     state.revision++;
+    state.savedDirty = true;
     state.speed = ui.speed.valueAsNumber;
     showRoute();
     scheduleLabels();
@@ -314,12 +319,14 @@ async function start() {
     if (saved.interval && !state.earlySettings.interval) ui.interval.value = saved.interval;
     if (saved.minutes && !state.earlySettings.minutes) ui.minutes.value = saved.minutes;
     if (saved.layer && saved.layer !== ui.layer.value && !state.earlySettings.layer) state.setLayer(saved.layer);
+    const restoredDirty = saved.savedId ? saved.savedDirty !== false : points.length > 0;
     if (savedView && !state.viewTouched) {
       state.view = savedView;
       map.setView([savedView.lat, savedView.lng], savedView.zoom, {animate: false});
       viewApplied = true;
     }
-    changePoints(points, false, restored);
+    changePoints(points, false, restored, restoredDirty);
+    updateActionButtons();
     if (!savedView && !state.viewTouched) fitRoute();
     state.fitPending = !savedView && !state.viewTouched && !state.route?.profile;
     if (points.length) {
@@ -920,8 +927,10 @@ function saveRoute(internal = false) {
     ui.saved.open = true;
     if (state.routeEpoch === epoch) {
       state.savedId = savedId;
+      state.savedDirty = false;
       save();
     }
+    updateActionButtons();
     renderSavedRoutes();
     drawSavedRoutes();
     return true;
@@ -953,7 +962,8 @@ async function finishRoute() {
   state.savedId = null;
   state.history.length = 0;
   state.future.length = 0;
-  changePoints([], false);
+  changePoints([], false, null, false);
+  updateActionButtons();
   renderSavedRoutes();
   showStatus(t("routeFinished"));
 }
@@ -967,7 +977,8 @@ function clearRoute() {
   state.savedId = null;
   state.history.length = 0;
   state.future.length = 0;
-  changePoints([], false);
+  changePoints([], false, null, false);
+  updateActionButtons();
   renderSavedRoutes();
 }
 
@@ -1010,8 +1021,9 @@ async function openSavedRoute(savedId) {
   state.profiles = current ? new Map(record.profiles || []) : new Map();
   state.elevations = current ? new Map(record.elevations || []) : new Map();
   const restored = current && record.route?.key && routeMatches(record.route, points) ? record.route : null;
-  changePoints(points, false, restored);
+  changePoints(points, false, restored, false);
   state.fitPending = false;
+  updateActionButtons();
   focusCurrentRoute();
   state.focusSavedOnBuild = !state.route;
   renderSavedRoutes();
@@ -1055,7 +1067,8 @@ function deleteSavedRoute(savedId) {
       state.savedId = null;
       state.history.length = 0;
       state.future.length = 0;
-      changePoints([], false);
+      changePoints([], false, null, false);
+      updateActionButtons();
     }
     renderSavedRoutes();
     drawSavedRoutes();
@@ -1139,7 +1152,8 @@ function save() {
     const history = state.history.slice(-state.persistedHistoryLimit);
     const future = state.future.slice(-state.persistedHistoryLimit);
     store.put({
-      version: draftVersion, savedId: state.savedId, points, speed: state.speed,
+      version: draftVersion, savedId: state.savedId, savedDirty: state.savedDirty,
+      points, speed: state.speed,
       route: state.route ? {...state.route, loadingProfile: false} : null,
       segments: state.segments, profiles: state.profiles, elevations: state.elevations,
       history, future, layer: ui.layer.value,
@@ -1449,6 +1463,7 @@ async function snapPoint(point, signal) {
 function addClickedPoint(raw) {
   if (state.finishing || state.points.at(-1)?.distanceTo(raw) < 3) return;
   state.focusSavedOnBuild = false;
+  state.savedDirty = true;
   state.earlyEdit = true;
   state.revision++;
   state.openSavedToken++;
@@ -1546,9 +1561,10 @@ function prefetchPoint(point) {
 }
 
 /** Меняет набор точек без повторной прокладки готовых участков */
-function changePoints(points, remember = true, restored = null) {
+function changePoints(points, remember = true, restored = null, dirty = true) {
   if (state.finishing) return;
   state.focusSavedOnBuild = false;
+  state.savedDirty = dirty;
   state.openSavedToken++;
   cancelExample();
   ui.retry.hidden = true;
@@ -2567,13 +2583,19 @@ function heightTotals(profile) {
   return {up: Math.round(up), down: Math.round(down)};
 }
 
+/** Обновляет доступность кнопок действий с учётом сохранённых изменений */
+function updateActionButtons() {
+  const ready = Boolean(state.route) && !state.finishing;
+  ui.export.disabled = !state.route || state.downloading || state.finishing;
+  ui.save.disabled = !ready || !state.savedDirty;
+  ui.finish.disabled = !ready || !state.savedDirty;
+}
+
 /** Обновляет показатели и доступность файла */
 function showRoute() {
   const route = state.route;
   const profile = route?.profile;
-  ui.export.disabled = !route || state.downloading;
-  ui.save.disabled = !route || state.finishing;
-  ui.finish.disabled = !route || state.finishing;
+  updateActionButtons();
   ui.distance.textContent = route ? formatDistance(route.meters) : "—";
   const minutes = route ? Math.max(1, Math.round(route.meters * 60 / (state.speed * 1000))) : 0;
   ui.time.textContent = formatTime(minutes);
@@ -2725,6 +2747,6 @@ async function download() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } finally {
     state.downloading = false;
-    ui.export.disabled = !state.route || state.finishing;
+    updateActionButtons();
   }
 }
