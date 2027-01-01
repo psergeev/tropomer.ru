@@ -8,8 +8,16 @@ const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
   segments: new Map(), profiles: new Map(), elevations: new Map(), pending: new Map(),
   savedRoutes: [], savedId: null, prefetch: null, speed: 4, revision: 0, saveId: 0,
-  view: null, viewReady: false, viewTimer: 0
+  view: null, viewReady: false, viewTimer: 0, saveTimer: 0, routeToken: 0,
+  arrowToken: 0, chartFrame: 0, labelFrame: 0, pointsToken: 0, resizeFrame: 0,
+  routeCanvas: null
 };
+
+/** Отдаёт очередь браузеру без долгой блокировки */
+function nextTask() {
+  if (typeof globalThis.scheduler?.yield === "function") return globalThis.scheduler.yield();
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
 
 if (typeof L === "undefined") showStatus(t("noMap"), true);
 else start();
@@ -18,6 +26,7 @@ else start();
 async function start() {
   const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true}).setView(city, 12);
   state.map = map;
+  state.routeCanvas = L.canvas({padding: 0.5});
   map.attributionControl.setPrefix(false);
   const credits = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const standard = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -48,7 +57,7 @@ async function start() {
   };
   ui.layer.onchange = () => {
     useLayer(ui.layer.value);
-    if (state.db) save();
+    if (state.db) scheduleSave();
   };
   ui.layer.onchange();
   state.setLayer = value => {
@@ -61,8 +70,8 @@ async function start() {
   state.line = L.layerGroup().addTo(map);
   state.labels = L.layerGroup().addTo(map);
   state.arrows = L.layerGroup().addTo(map);
-  ui.minutes.onchange = ui.interval.onchange = () => { drawLabels(); save(); };
-  map.on("zoomend", drawLabels);
+  ui.minutes.onchange = ui.interval.onchange = () => { scheduleLabels(); scheduleSave(); };
+  map.on("zoomend", scheduleLabels);
   map.on("moveend", drawArrows);
   const rememberView = () => {
     if (!state.viewReady) return;
@@ -76,10 +85,13 @@ async function start() {
     state.viewTimer = setTimeout(saveView, 120);
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && state.view) saveView();
+    if (document.visibilityState !== "hidden") return;
+    if (state.view) saveView();
+    flushSave();
   });
   window.addEventListener("pagehide", () => {
     if (state.view) saveView();
+    flushSave();
   });
   ui.profile.addEventListener("toggle", () => {
     if (state.route) drawRoute();
@@ -120,8 +132,8 @@ async function start() {
     if (!ui.speed.validity.valid) return;
     state.speed = ui.speed.valueAsNumber;
     showRoute();
-    drawLabels();
-    save();
+    scheduleLabels();
+    scheduleSave();
   };
   ui.speed.onblur = () => { ui.speed.value = state.speed; };
   ui.collapse.onclick = () => {
@@ -135,8 +147,14 @@ async function start() {
     if (event.shiftKey || event.code === "KeyY") ui.redo.click();
     else ui.undo.click();
   });
-  new ResizeObserver(drawChart).observe(ui.chart.parentElement);
-  new ResizeObserver(() => map.invalidateSize({pan: false})).observe(ui.map);
+  new ResizeObserver(scheduleChart).observe(ui.chart.parentElement);
+  new ResizeObserver(() => {
+    if (state.resizeFrame) return;
+    state.resizeFrame = requestAnimationFrame(() => {
+      state.resizeFrame = 0;
+      map.invalidateSize({pan: false});
+    });
+  }).observe(ui.map);
   showStatus(t("first"));
   let savedView = null;
   let viewApplied = false;
@@ -257,24 +275,79 @@ function saveView() {
   } catch {}
 }
 
-/** Читает сохранённые маршруты из базы браузера */
+/** Короткая запись для списка сохранённых маршрутов */
+function savedSummary(record) {
+  return {
+    savedId: record.savedId,
+    name: record.name,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    speed: record.speed,
+    meters: Number(record.route?.meters) || 0
+  };
+}
+
+/** Читает только лёгкий список сохранённых маршрутов */
 function readSavedRoutes() {
   return new Promise((resolve, reject) => {
-    const read = state.db.transaction("routes").objectStore("routes").getAll();
-    read.onsuccess = () => resolve((read.result || [])
-      .filter(item => item?.kind === "saved")
-      .sort((a, b) => b.updatedAt - a.updatedAt));
+    const store = state.db.transaction("routes").objectStore("routes");
+    const list = store.get("saved-list");
+    list.onerror = () => reject(list.error);
+    list.onsuccess = () => {
+      if (Array.isArray(list.result?.items)) {
+        resolve([...list.result.items].sort((a, b) => b.updatedAt - a.updatedAt));
+        return;
+      }
+      const all = state.db.transaction("routes").objectStore("routes").getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => {
+        const items = (all.result || [])
+          .filter(item => item?.kind === "saved")
+          .map(savedSummary)
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        if (items.length) {
+          try {
+            state.db.transaction("routes", "readwrite").objectStore("routes").put({items}, "saved-list");
+          } catch {}
+        }
+        resolve(items);
+      };
+    };
+  });
+}
+
+/** Читает полный сохранённый маршрут по id */
+function readSavedRoute(savedId) {
+  return new Promise((resolve, reject) => {
+    const read = state.db.transaction("routes").objectStore("routes").get("saved:" + savedId);
+    read.onsuccess = () => resolve(read.result || null);
     read.onerror = () => reject(read.error);
   });
 }
 
-/** Записывает один сохранённый маршрут */
-function writeSavedRoute(record) {
+/** Записывает маршрут и обновляет лёгкий список */
+function writeSavedRoute(record, items) {
   return new Promise((resolve, reject) => {
-    const request = state.db.transaction("routes", "readwrite").objectStore("routes")
-      .put(record, "saved:" + record.savedId);
-    request.onsuccess = resolve;
-    request.onerror = () => reject(request.error);
+    const transaction = state.db.transaction("routes", "readwrite");
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+    const store = transaction.objectStore("routes");
+    store.put(record, "saved:" + record.savedId);
+    store.put({items}, "saved-list");
+  });
+}
+
+/** Удаляет маршрут и обновляет лёгкий список */
+function deleteSavedRecord(savedId, items) {
+  return new Promise((resolve, reject) => {
+    const transaction = state.db.transaction("routes", "readwrite");
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+    const store = transaction.objectStore("routes");
+    store.delete("saved:" + savedId);
+    store.put({items}, "saved-list");
   });
 }
 
@@ -306,7 +379,7 @@ function renderSavedRoutes() {
     const title = document.createElement("strong");
     title.textContent = record.name || t("routeName");
     const info = document.createElement("small");
-    const meters = Number(record.route?.meters);
+    const meters = Number(record.meters);
     const minutes = meters > 0 ? Math.max(1, Math.round(meters * 60 / ((record.speed || state.speed) * 1000))) : 0;
     info.textContent = meters > 0 ? formatDistance(meters) + " · " + formatTime(minutes) : "";
     open.append(title, info);
@@ -340,18 +413,19 @@ async function saveRoute() {
     points: state.points.map(point => [point.lat, point.lng]),
     speed: state.speed,
     route: state.route ? {...state.route, loadingProfile: false} : null,
-    segments: new Map(state.segments),
-    profiles: new Map(state.profiles),
-    elevations: new Map(state.elevations),
+    segments: state.segments, profiles: state.profiles, elevations: state.elevations,
     layer: ui.layer.value, interval: ui.interval.value, minutes: ui.minutes.value
   };
+  const summary = savedSummary(record);
+  const savedRoutes = [summary, ...state.savedRoutes.filter(item => item.savedId !== savedId)];
+  await nextTask();
   try {
-    if (state.db) await writeSavedRoute(record);
+    if (state.db) await writeSavedRoute(record, savedRoutes);
   } catch {
     return;
   }
   state.savedId = savedId;
-  state.savedRoutes = [record, ...state.savedRoutes.filter(item => item.savedId !== savedId)];
+  state.savedRoutes = savedRoutes;
   ui.saved.open = true;
   renderSavedRoutes();
   save();
@@ -374,7 +448,14 @@ function clearRoute() {
 /** Открывает сохранённый маршрут */
 async function openSavedRoute(savedId) {
   await rememberCurrentRoute();
-  const record = state.savedRoutes.find(item => item.savedId === savedId);
+  const summary = state.savedRoutes.find(item => item.savedId === savedId);
+  if (!summary) return;
+  let record = null;
+  try {
+    if (state.db) record = await readSavedRoute(savedId);
+  } catch {
+    return;
+  }
   if (!record) return;
   state.savedId = record.savedId;
   state.speed = record.speed || 4;
@@ -398,18 +479,14 @@ async function openSavedRoute(savedId) {
 
 /** Удаляет маршрут из сохранённых */
 async function deleteSavedRoute(savedId) {
+  const savedRoutes = state.savedRoutes.filter(item => item.savedId !== savedId);
+  await nextTask();
   try {
-    if (state.db) {
-      await new Promise((resolve, reject) => {
-        const request = state.db.transaction("routes", "readwrite").objectStore("routes").delete("saved:" + savedId);
-        request.onsuccess = resolve;
-        request.onerror = () => reject(request.error);
-      });
-    }
+    if (state.db) await deleteSavedRecord(savedId, savedRoutes);
   } catch {
     return;
   }
-  state.savedRoutes = state.savedRoutes.filter(item => item.savedId !== savedId);
+  state.savedRoutes = savedRoutes;
   if (state.savedId === savedId) {
     state.savedId = null;
     save();
@@ -477,6 +554,41 @@ function save() {
   } catch {
     finish("unsaved");
   }
+}
+
+/** Откладывает запись черновика, чтобы не дёргать базу на каждую мелочь */
+function scheduleSave(delay = 120) {
+  clearTimeout(state.saveTimer);
+  state.saveTimer = setTimeout(() => {
+    state.saveTimer = 0;
+    save();
+  }, delay);
+}
+
+/** Сбрасывает отложенную запись черновика */
+function flushSave() {
+  if (!state.saveTimer) return;
+  clearTimeout(state.saveTimer);
+  state.saveTimer = 0;
+  save();
+}
+
+/** Перерисовывает график высот в следующем кадре */
+function scheduleChart() {
+  if (state.chartFrame) return;
+  state.chartFrame = requestAnimationFrame(() => {
+    state.chartFrame = 0;
+    drawChart();
+  });
+}
+
+/** Перерисовывает подписи и стрелки в следующем кадре */
+function scheduleLabels() {
+  if (state.labelFrame) return;
+  state.labelFrame = requestAnimationFrame(() => {
+    state.labelFrame = 0;
+    drawLabels();
+  });
 }
 
 /** Возвращает предыдущее или следующее состояние точек */
@@ -647,7 +759,7 @@ function changePoints(points, remember = true, restored = null) {
     state.route.loadingProfile = false;
     if (state.route.profile) keepRouteHeights(state.route, state.route.profile);
     drawRoute();
-    drawLabels();
+    scheduleLabels();
   }
   showPoints();
   showRoute();
@@ -671,40 +783,53 @@ function changePoints(points, remember = true, restored = null) {
 }
 
 /** Показывает одну общую метку для совпадающих старта и финиша */
-function showPoints() {
+async function showPoints() {
+  const token = ++state.pointsToken;
   ui.points.replaceChildren();
   state.markers.clearLayers();
-  const count = state.points.length;
-  const closed = count > 2 && state.points[0].equals(state.points.at(-1));
-  state.points.forEach((point, index) => {
-    const label = t(index === 0 ? "start" : index === count - 1 ? "end" : "point");
-    const row = document.createElement("li");
-    row.innerHTML = `<span class="number">${index + 1}</span><div><strong>${label}</strong><small>${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small></div><button aria-label="${t("remove")} ${index + 1}">×</button>`;
-    row.querySelector("button").onclick = () => changePoints(state.points.filter((_, position) => position !== index));
-    ui.points.append(row);
-    if (closed && index === count - 1) return;
-    const shared = closed && index === 0;
-    const last = index === count - 1 || shared;
-    const icon = L.divIcon({
-      className: ["marker", index === 0 ? "start" : index === count - 1 ? "finish" : "", last ? "last" : ""].filter(Boolean).join(" "),
-      html: "", iconSize: [28, 28], iconAnchor: [14, 14]
-    });
-    const title = shared ? t("start") + " / " + t("end") : last ? label + " · " + t("lastPoint") : label;
-    const pin = L.marker(point, {icon, draggable: true, title}).addTo(state.markers);
-    pin.on("dragend", () => {
-      const moved = [...state.points];
-      moved[index] = pin.getLatLng().wrap();
-      if (shared) moved[count - 1] = moved[index];
-      changePoints(moved);
-    });
-  });
+  const points = state.points;
+  const count = points.length;
+  const closed = count > 2 && points[0].equals(points.at(-1));
+  const fragment = document.createDocumentFragment();
+  let index = 0;
+  while (index < count && token === state.pointsToken) {
+    const deadline = performance.now() + 4;
+    while (index < count && performance.now() < deadline) {
+      const point = points[index];
+      const label = t(index === 0 ? "start" : index === count - 1 ? "end" : "point");
+      const row = document.createElement("li");
+      row.innerHTML = `<span class="number">${index + 1}</span><div><strong>${label}</strong><small>${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small></div><button aria-label="${t("remove")} ${index + 1}">×</button>`;
+      row.querySelector("button").onclick = () => changePoints(state.points.filter((_, position) => position !== index));
+      fragment.append(row);
+      if (!(closed && index === count - 1)) {
+        const shared = closed && index === 0;
+        const last = index === count - 1 || shared;
+        const icon = L.divIcon({
+          className: ["marker", index === 0 ? "start" : index === count - 1 ? "finish" : "", last ? "last" : ""].filter(Boolean).join(" "),
+          html: "", iconSize: [28, 28], iconAnchor: [14, 14]
+        });
+        const title = shared ? t("start") + " / " + t("end") : last ? label + " · " + t("lastPoint") : label;
+        const pin = L.marker(point, {icon, draggable: true, title}).addTo(state.markers);
+        pin.on("dragend", () => {
+          const moved = [...state.points];
+          moved[index] = pin.getLatLng().wrap();
+          if (shared) moved[count - 1] = moved[index];
+          changePoints(moved);
+        });
+      }
+      index++;
+    }
+    if (index < count && token === state.pointsToken) await nextTask();
+  }
+  if (token !== state.pointsToken) return;
+  ui.points.append(fragment);
   ui["point-count"].textContent = count;
   ui.fit.disabled = count === 0;
   ui.clear.disabled = count === 0;
   ui.undo.disabled = !state.history.length;
   ui.redo.disabled = !state.future.length;
   ui.reverse.disabled = count < 2;
-  ui.loop.disabled = count < 2 || closed || state.points[0].distanceTo(state.points.at(-1)) < 3;
+  ui.loop.disabled = count < 2 || closed || points[0].distanceTo(points.at(-1)) < 3;
 }
 
 /** Помещает маршрут или его опорные точки в границы карты */
@@ -812,7 +937,7 @@ async function requestSegment(start, end, signal) {
   }
   if (!route) throw error;
   state.segments.set(key, route);
-  save();
+  scheduleSave();
 }
 
 /** Общий запрос переживает быстрые клики и возврат по истории */
@@ -846,7 +971,8 @@ function showParts(parts) {
       length += part.segment.meters;
     } else {
       L.polyline([part.start, part.end], {
-        color: part.failed ? "#a32618" : "#cf512f", dashArray: "5 7", interactive: false
+        color: part.failed ? "#a32618" : "#cf512f", dashArray: "5 7", interactive: false,
+        renderer: state.routeCanvas
       }).addTo(state.line);
     }
   }
@@ -875,7 +1001,6 @@ async function buildRoute(points, signal) {
           part.failed = true;
         }
         if (signal.aborted) return;
-        save();
         showParts(parts);
         showStatus(t("routing") + " " + parts.filter(item => item.segment).length + "/" + parts.length);
       }
@@ -892,20 +1017,29 @@ async function buildRoute(points, signal) {
   }
   const track = [];
   let meters = 0;
+  let steps = 0;
   for (const {segment} of parts) {
     meters += segment.meters;
     for (const point of segment.track) {
       const last = track.at(-1);
       if (!last || point[0] !== last[0] || point[1] !== last[1]) track.push(point);
+      steps++;
+      if ((steps & 2047) === 0) {
+        await nextTask();
+        if (signal.aborted || state.points.length !== points.length ||
+          state.points.some((item, index) => !item.equals(points[index]))) return;
+      }
     }
   }
+  if (signal.aborted || state.points.length !== points.length ||
+    state.points.some((item, index) => !item.equals(points[index]))) return;
   const keys = points.map(pointKey);
   const key = keys.join("|");
   const reverse = state.profiles.get([...keys].reverse().join("|"));
   const profile = state.profiles.get(key) || (reverse && [...reverse].reverse());
   state.route = {key, keys, track, distances: trackDistances(track), meters, profile, loadingProfile: !profile};
   drawRoute();
-  drawLabels();
+  scheduleLabels();
   showRoute();
   if (profile) keepRouteHeights(state.route, profile);
   save();
@@ -920,7 +1054,7 @@ async function buildRoute(points, signal) {
 /** Рисует трек тонкой двойной линией с красными краями */
 function drawPart(track) {
   const latlngs = track.map(([lon, lat]) => [lat, lon]);
-  const style = {interactive: false, lineCap: "round", lineJoin: "round"};
+  const style = {interactive: false, lineCap: "round", lineJoin: "round", renderer: state.routeCanvas};
   L.polyline(latlngs, {...style, color: "#d34a33", weight: 5.6}).addTo(state.line);
   L.polyline(latlngs, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
 }
@@ -962,32 +1096,50 @@ function routeGrade(route, distance) {
 
 /** Рисует линию маршрута обычную или раскрашенную по уклону */
 function drawRoute() {
-  state.line.clearLayers();
   const route = state.route;
+  const token = ++state.routeToken;
+  state.line.clearLayers();
   if (!route) return;
   if (!ui.profile.open || !route.profile) {
     drawPart(route.track);
     return;
   }
+  drawSlopeRoute(route, token);
+}
+
+/** Собирает и рисует цветные участки без долгой блокировки кадра */
+async function drawSlopeRoute(route, token) {
   const groups = [];
   let group = null;
-  for (let i = 1; i < route.track.length; i++) {
-    const start = route.distances[i - 1];
-    const end = route.distances[i];
-    if (end <= start) continue;
-    const color = slopeColor(routeGrade(route, (start + end) / 2));
-    if (!group || group.color !== color) {
-      group = {color, points: [route.track[i - 1], route.track[i]]};
-      groups.push(group);
-    } else {
-      group.points.push(route.track[i]);
+  let index = 1;
+  while (index < route.track.length && token === state.routeToken && state.route === route) {
+    const deadline = performance.now() + 4;
+    while (index < route.track.length && performance.now() < deadline) {
+      const start = route.distances[index - 1];
+      const end = route.distances[index];
+      if (end > start) {
+        const color = slopeColor(routeGrade(route, (start + end) / 2));
+        if (!group || group.color !== color) {
+          group = {color, points: [route.track[index - 1], route.track[index]]};
+          groups.push(group);
+        } else {
+          group.points.push(route.track[index]);
+        }
+      }
+      index++;
     }
+    if (index < route.track.length && token === state.routeToken && state.route === route) await nextTask();
   }
-  const style = {interactive: false, lineCap: "round", lineJoin: "round"};
-  for (const part of groups) {
-    const latlngs = part.points.map(([lon, lat]) => [lat, lon]);
-    L.polyline(latlngs, {...style, color: part.color, weight: 5.6}).addTo(state.line);
-    L.polyline(latlngs, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
+  if (token !== state.routeToken || state.route !== route) return;
+  const style = {interactive: false, lineCap: "round", lineJoin: "round", renderer: state.routeCanvas};
+  for (let i = 0; i < groups.length; i += 30) {
+    if (token !== state.routeToken || state.route !== route) return;
+    for (const part of groups.slice(i, i + 30)) {
+      const latlngs = part.points.map(([lon, lat]) => [lat, lon]);
+      L.polyline(latlngs, {...style, color: part.color, weight: 5.6}).addTo(state.line);
+      L.polyline(latlngs, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
+    }
+    if (i + 30 < groups.length) await nextTask();
   }
 }
 
@@ -1030,46 +1182,62 @@ function drawLabels() {
   drawArrows();
 }
 
-/** Расставляет стрелки по видимой части пути в направлении движения */
-function drawArrows() {
+/** Расставляет стрелки по видимой части пути без долгой блокировки */
+async function drawArrows() {
+  const token = ++state.arrowToken;
   state.arrows.clearLayers();
-  if (!state.route) return;
-  const {map, route} = state;
+  const route = state.route;
+  if (!route) return;
+  const {map} = state;
   const size = map.getSize();
   const occupied = [...state.labels.getLayers(), ...state.markers.getLayers()]
     .map(marker => map.latLngToContainerPoint(marker.getLatLng()));
   const visible = L.bounds([-20, -20], [size.x + 20, size.y + 20]);
+  const found = [];
   let previous;
   let remaining = 52;
-  for (const [lon, lat] of route.track) {
-    const end = map.latLngToContainerPoint([lat, lon]);
-    const start = previous;
-    previous = end;
-    if (!start || start.equals(end)) continue;
-    const length = start.distanceTo(end);
-    const delta = end.subtract(start);
-    const angle = Math.atan2(delta.y, delta.x);
-    while (remaining <= length) {
-      const position = start.add(delta.multiplyBy(remaining / length));
-      remaining += 110;
-      if (!visible.contains(position)) continue;
-      // При совпадении встречных стрелок сдвигаем вторую вдоль линии
-      if (occupied.some(point => point.distanceTo(position) < 34)) {
-        if (remaining - 110 + 40 > length) continue;
-        position.x += 40 * Math.cos(angle);
-        position.y += 40 * Math.sin(angle);
-        if (occupied.some(point => point.distanceTo(position) < 34)) continue;
+  let index = 0;
+  while (index < route.track.length && token === state.arrowToken && state.route === route) {
+    const deadline = performance.now() + 4;
+    while (index < route.track.length && performance.now() < deadline) {
+      const [lon, lat] = route.track[index++];
+      const end = map.latLngToContainerPoint([lat, lon]);
+      const start = previous;
+      previous = end;
+      if (!start || start.equals(end)) continue;
+      const length = start.distanceTo(end);
+      const delta = end.subtract(start);
+      const angle = Math.atan2(delta.y, delta.x);
+      while (remaining <= length) {
+        const position = start.add(delta.multiplyBy(remaining / length));
+        remaining += 110;
+        if (!visible.contains(position)) continue;
+        // При совпадении встречных стрелок сдвигаем вторую вдоль линии
+        if (occupied.some(point => point.distanceTo(position) < 34)) {
+          if (remaining - 110 + 40 > length) continue;
+          position.x += 40 * Math.cos(angle);
+          position.y += 40 * Math.sin(angle);
+          if (occupied.some(point => point.distanceTo(position) < 34)) continue;
+        }
+        occupied.push(position);
+        found.push({point: map.containerPointToLatLng(position), angle});
       }
-      occupied.push(position);
-      const icon = L.divIcon({
-        className: "direction", iconSize: [13, 13],
-        html: `<i style="transform:rotate(${angle}rad)"></i>`
-      });
-      L.marker(map.containerPointToLatLng(position), {
-        icon, interactive: false, keyboard: false, zIndexOffset: -2000
-      }).addTo(state.arrows);
+      remaining -= length;
     }
-    remaining -= length;
+    if (index < route.track.length && token === state.arrowToken && state.route === route) await nextTask();
+  }
+  if (token !== state.arrowToken || state.route !== route) return;
+  for (let i = 0; i < found.length; i++) {
+    if (i && i % 40 === 0) {
+      await nextTask();
+      if (token !== state.arrowToken || state.route !== route) return;
+    }
+    const {point, angle} = found[i];
+    const icon = L.divIcon({
+      className: "direction", iconSize: [13, 13],
+      html: `<i style="transform:rotate(${angle}rad)"></i>`
+    });
+    L.marker(point, {icon, interactive: false, keyboard: false, zIndexOffset: -2000}).addTo(state.arrows);
   }
 }
 
@@ -1120,7 +1288,7 @@ async function getProfile(route, signal) {
         const heights = await fetchElevation(segment, signal);
         if (signal.aborted) return;
         state.elevations.set(key, heights);
-        save();
+        scheduleSave();
       }
     };
     await Promise.all([worker(), worker()]);
@@ -1279,7 +1447,7 @@ function showRoute() {
   ui.profile.hidden = !route;
   if (route?.loadingProfile) ui.range.textContent = t("elevation");
   else if (route && !profile) ui.range.textContent = t("noHeight");
-  drawChart();
+  scheduleChart();
 }
 
 /** Форматирует длительность движения */
@@ -1366,17 +1534,22 @@ function trackHeight(route, index) {
   return routeHeight(route, route.distances[index]).toFixed(1);
 }
 
-/** Скачивает GPS трек в выбранном формате */
-function download() {
+/** Скачивает GPS трек в выбранном формате без долгой блокировки */
+async function download() {
   const route = state.route;
   if (!route) return;
   const kml = ui.format.value === "KML";
   const ext = kml ? "kml" : "gpx";
-  const lines = route.track.map(([lon, lat], index) => {
-    const elevation = route.profile ? trackHeight(route, index) : null;
-    if (kml) return elevation === null ? `${lon},${lat}` : `${lon},${lat},${elevation}`;
-    return `<trkpt lat="${lat}" lon="${lon}">${elevation === null ? "" : `<ele>${elevation}</ele>`}</trkpt>`;
-  });
+  const lines = [];
+  for (let i = 0; i < route.track.length; i++) {
+    if (i && i % 1000 === 0) await nextTask();
+    if (state.route !== route) return;
+    const [lon, lat] = route.track[i];
+    const elevation = route.profile ? trackHeight(route, i) : null;
+    lines.push(kml
+      ? (elevation === null ? `${lon},${lat}` : `${lon},${lat},${elevation}`)
+      : `<trkpt lat="${lat}" lon="${lon}">${elevation === null ? "" : `<ele>${elevation}</ele>`}</trkpt>`);
+  }
   const name = t("heading") + " · " + t("brand");
   const mode = route.profile ? "absolute" : "clampToGround";
   const xml = kml
