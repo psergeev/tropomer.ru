@@ -11,7 +11,8 @@ const state = {
   view: null, viewReady: false, viewTimer: 0, saveTimer: 0, routeToken: 0,
   arrowToken: 0, chartFrame: 0, labelFrame: 0, pointsToken: 0, resizeFrame: 0,
   routeCanvas: null, officialCanvas: null, officialLayer: null, officialLabels: null,
-  officialLoading: false, officialLoaded: false
+  officialLoading: false, officialLoaded: false, savedCanvas: null, savedLayer: null,
+  savedToken: 0
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -28,7 +29,7 @@ async function start() {
   const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true}).setView(city, 12);
   state.map = map;
   state.routeCanvas = L.canvas({padding: 0.5});
-  for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360]]) {
+  for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360], ["savedRoutes", 370]]) {
     const pane = map.createPane(name);
     pane.style.zIndex = String(zIndex);
     pane.style.pointerEvents = "none";
@@ -36,6 +37,8 @@ async function start() {
   state.officialCanvas = L.canvas({pane: "officialRoutes", padding: 0.5});
   state.officialLayer = L.layerGroup().addTo(map);
   state.officialLabels = L.layerGroup().addTo(map);
+  state.savedCanvas = L.canvas({pane: "savedRoutes", padding: 0.5});
+  state.savedLayer = L.layerGroup().addTo(map);
   map.attributionControl.setPrefix(false);
   const credits = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const standard = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -177,6 +180,7 @@ async function start() {
       Number.isFinite(stored.view.zoom)) savedView = stored.view;
     state.savedRoutes = await readSavedRoutes();
     renderSavedRoutes();
+    drawSavedRoutes();
     if (state.revision) {
       state.viewReady = true;
       rememberView();
@@ -261,7 +265,7 @@ async function loadOfficialRoutes() {
         for (const point of route.labels || []) {
           const icon = L.divIcon({
             className: "official-route-label",
-            html: `<span style="color:${color}">${escapeHtml(route.name)}</span>`,
+            html: `<span style="--route-color:${color}">${escapeHtml(route.name)}</span>`,
             iconSize: [1, 1], iconAnchor: [0, 0]
           });
           L.marker(point, {
@@ -339,6 +343,47 @@ function saveView() {
   } catch {}
 }
 
+/** Упрощает трек для тонкой линии сохранённого маршрута */
+function outlineFromTrack(track) {
+  if (!Array.isArray(track) || track.length < 2) return [];
+  if (track.length <= 2) return track.map(([lon, lat]) => [Number(lat.toFixed(5)), Number(lon.toFixed(5))]);
+  const lat0 = track.reduce((sum, point) => sum + point[1], 0) / track.length;
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180);
+  const xy = track.map(([lon, lat]) => [lon * kx, lat * 111320]);
+  const keep = new Uint8Array(track.length);
+  keep[0] = keep[track.length - 1] = 1;
+  const stack = [[0, track.length - 1]];
+  const tolerance = 8;
+  while (stack.length) {
+    const [first, last] = stack.pop();
+    const [ax, ay] = xy[first];
+    const [bx, by] = xy[last];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy || 1;
+    let best = -1;
+    let bestDist = tolerance * tolerance;
+    for (let i = first + 1; i < last; i++) {
+      const [px, py] = xy[i];
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+      const distSq = (px - (ax + dx * t)) ** 2 + (py - (ay + dy * t)) ** 2;
+      if (distSq > bestDist) {
+        bestDist = distSq;
+        best = i;
+      }
+    }
+    if (best >= 0) {
+      keep[best] = 1;
+      stack.push([first, best], [best, last]);
+    }
+  }
+  const outline = [];
+  for (let i = 0; i < track.length; i++) {
+    if (keep[i]) outline.push([Number(track[i][1].toFixed(5)), Number(track[i][0].toFixed(5))]);
+  }
+  return outline;
+}
+
 /** Короткая запись для списка сохранённых маршрутов */
 function savedSummary(record) {
   return {
@@ -347,8 +392,28 @@ function savedSummary(record) {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     speed: record.speed,
-    meters: Number(record.route?.meters) || 0
+    meters: Number(record.route?.meters) || 0,
+    path: Array.isArray(record.path) ? record.path : outlineFromTrack(record.route?.track)
   };
+}
+
+/** Рисует сохранённые маршруты простыми линиями без подписей и маркеров */
+function drawSavedRoutes() {
+  const token = ++state.savedToken;
+  state.savedLayer?.clearLayers();
+  const routes = state.savedRoutes.filter(item => Array.isArray(item.path) && item.path.length >= 2);
+  if (!routes.length || !state.savedCanvas) return;
+  const draw = async () => {
+    for (let i = 0; i < routes.length; i++) {
+      if (token !== state.savedToken) return;
+      L.polyline(routes[i].path, {
+        renderer: state.savedCanvas, color: "#3e6a8a", weight: 3, opacity: .72,
+        interactive: false, lineCap: "round", lineJoin: "round"
+      }).addTo(state.savedLayer);
+      if ((i + 1) % 20 === 0) await nextTask();
+    }
+  };
+  draw();
 }
 
 /** Читает только лёгкий список сохранённых маршрутов */
@@ -358,18 +423,18 @@ function readSavedRoutes() {
     const list = store.get("saved-list");
     list.onerror = () => reject(list.error);
     list.onsuccess = () => {
-      if (Array.isArray(list.result?.items)) {
-        resolve([...list.result.items].sort((a, b) => b.updatedAt - a.updatedAt));
+      const existing = Array.isArray(list.result?.items) ? list.result.items : null;
+      if (existing && existing.every(item => !item || Array.isArray(item.path))) {
+        resolve([...existing].sort((a, b) => b.updatedAt - a.updatedAt));
         return;
       }
       const all = state.db.transaction("routes").objectStore("routes").getAll();
       all.onerror = () => reject(all.error);
       all.onsuccess = () => {
-        const items = (all.result || [])
-          .filter(item => item?.kind === "saved")
-          .map(savedSummary)
+        const records = (all.result || []).filter(item => item?.kind === "saved");
+        const items = (records.length ? records.map(savedSummary) : existing || [])
           .sort((a, b) => b.updatedAt - a.updatedAt);
-        if (items.length) {
+        if (records.length) {
           try {
             state.db.transaction("routes", "readwrite").objectStore("routes").put({items}, "saved-list");
           } catch {}
@@ -470,13 +535,15 @@ async function saveRoute() {
     let number = 2;
     while (state.savedRoutes.some(item => item.name === name)) name = base + " (" + number++ + ")";
   }
+  const route = state.route ? {...state.route, loadingProfile: false} : null;
   const record = {
     kind: "saved", version: draftVersion, savedId, name,
     createdAt: existing?.createdAt || Date.now(),
     updatedAt: Date.now(),
     points: state.points.map(point => [point.lat, point.lng]),
     speed: state.speed,
-    route: state.route ? {...state.route, loadingProfile: false} : null,
+    route,
+    path: outlineFromTrack(route?.track),
     segments: state.segments, profiles: state.profiles, elevations: state.elevations,
     layer: ui.layer.value, interval: ui.interval.value, minutes: ui.minutes.value
   };
@@ -492,6 +559,7 @@ async function saveRoute() {
   state.savedRoutes = savedRoutes;
   ui.saved.open = true;
   renderSavedRoutes();
+  drawSavedRoutes();
   save();
 }
 
@@ -556,6 +624,7 @@ async function deleteSavedRoute(savedId) {
     save();
   }
   renderSavedRoutes();
+  drawSavedRoutes();
 }
 
 /** Убирает из кэша участки, которых нет в текущей истории */
