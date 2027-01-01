@@ -248,7 +248,7 @@ async function loadOfficialRoutes() {
   if (state.officialLoading || state.officialLoaded || !state.map) return;
   state.officialLoading = true;
   try {
-    const data = await getJson("routes-leningrad.json", null, 15000);
+    const data = await getJson("routes-leningrad.json?v=2", null, 15000);
     const routes = Array.isArray(data?.routes) ? data.routes : [];
     let index = 0;
     while (index < routes.length) {
