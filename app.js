@@ -2,7 +2,7 @@
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 const city = [59.95, 30.27];
-const draftVersion = 3;
+const draftVersion = 4;
 const example = [[60.009479, 30.217289], [60.007585, 30.209329], [60.011909, 30.192278]];
 const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
@@ -87,7 +87,7 @@ async function start() {
   ui.reverse.onclick = () => changePoints([...state.points].reverse());
   ui.loop.onclick = () => addPoint(state.points[0]);
   ui.save.onclick = () => saveRoute();
-  ui.new.onclick = () => startNewRoute();
+  ui.clear.onclick = () => clearRoute();
   ui.export.onclick = download;
   ui.retry.onclick = () => {
     ui.retry.hidden = true;
@@ -303,9 +303,8 @@ async function rememberCurrentRoute() {
   if (state.route && state.points.length >= 2) await saveRoute();
 }
 
-/** Начинает новый маршрут с чистого листа */
-async function startNewRoute() {
-  await rememberCurrentRoute();
+/** Очищает текущую карту для нового маршрута */
+function clearRoute() {
   state.savedId = null;
   state.history.length = 0;
   state.future.length = 0;
@@ -631,7 +630,7 @@ function showPoints() {
   });
   ui["point-count"].textContent = count;
   ui.fit.disabled = count === 0;
-  ui.new.disabled = count === 0;
+  ui.clear.disabled = count === 0;
   ui.undo.disabled = !state.history.length;
   ui.redo.disabled = !state.future.length;
   ui.reverse.disabled = count < 2;
@@ -812,7 +811,8 @@ async function buildRoute(points, signal) {
       }
     };
     await Promise.all([worker(), worker()]);
-    if (signal.aborted) return;
+    if (signal.aborted || state.points.length !== points.length ||
+      state.points.some((point, index) => !point.equals(points[index]))) return;
     const failed = parts.findIndex(part => !part.segment);
     if (failed >= 0) {
       ui.retry.hidden = false;

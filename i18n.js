@@ -43,7 +43,6 @@ const strings = {
   clear: ["Очистить", "Clear"],
   example: ["Открыть пример", "Try example"],
   save: ["Сохранить", "Save"],
-  newRoute: ["Новый маршрут", "New route"],
   savedRoutes: ["Мои маршруты", "My routes"],
   noSaved: ["Пока нет сохранённых маршрутов", "No saved routes yet"],
   routeName: ["Маршрут", "Route"],
