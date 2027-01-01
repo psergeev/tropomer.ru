@@ -73,7 +73,7 @@ nav select { height: 42px; margin-bottom: 6px; }
 .marker.start::before { background: #24814b; }
 .marker.finish::before { background: #c44421; }
 .marker.last::before { width: 14px; height: 14px; border-width: 3px; box-shadow: 0 1px 4px #19372b80, 0 0 0 3px #ffffffc7; }
-.marker.last::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 24px; height: 24px; margin: -12px; border: 2px solid #c44421; border-radius: 50%; pointer-events: none; animation: marker-pulse 1.8s ease-out infinite; }
+.marker.last::after { content: ""; position: absolute; inset: 0; width: 24px; height: 24px; margin: auto; border: 2px solid #c44421; border-radius: 50%; pointer-events: none; transform-origin: center; animation: marker-pulse 1.8s ease-out infinite; }
 .marker.start.last::after { border-color: #24814b; }
 @keyframes marker-pulse {
   from { transform: scale(.72); opacity: .7; }
