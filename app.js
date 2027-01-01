@@ -2,7 +2,7 @@
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 const city = [59.95, 30.27];
-const example = [[60.0095, 30.2173], [60.0107, 30.1911], [60.0226, 30.1935]];
+const example = [[60.009479, 30.217289], [60.007585, 30.209329], [60.011909, 30.192278]];
 const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
   speed: 4, revision: 0, saveId: 0
@@ -17,25 +17,37 @@ async function start() {
   state.map = map;
   map.attributionControl.setPrefix(false);
   const credits = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const standard = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: credits + ' · <a href="https://www.openstreetmap.org/fixthemap">' + t("issue") + '</a>'
-  }).addTo(map);
+  });
   const topo = L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", {
     maxNativeZoom: 17, maxZoom: 19, zIndex: 2,
-    attribution: 'SRTM · © <a href="https://opentopomap.org/about">OpenTopoMap CC BY-SA</a>'
+    attribution: credits + ' · SRTM · © <a href="https://opentopomap.org/about">OpenTopoMap CC BY-SA</a>'
   });
   const trails = L.tileLayer("https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png", {
     maxNativeZoom: 16, maxZoom: 19, opacity: .7, zIndex: 3,
     attribution: '© <a href="https://hiking.waymarkedtrails.org/help/legal">Waymarked Trails CC BY-SA 3.0</a>'
   });
-  const hiking = L.layerGroup([topo, trails]).addTo(map);
+  const hiking = L.layerGroup([topo, trails]);
+  const paths = L.layerGroup();
+  const layers = {paths: L.layerGroup([standard, paths]), osm: standard, hike: hiking};
+  let activeLayer;
   ui.layer.onchange = () => {
-    if (ui.layer.value === "hike") hiking.addTo(map);
-    else hiking.remove();
+    activeLayer?.remove();
+    activeLayer = layers[ui.layer.value];
+    activeLayer.addTo(map);
+    ui.map.classList.toggle("paths", ui.layer.value === "paths");
   };
+  ui.layer.onchange();
+  addTrails(paths);
   L.control.scale({imperial: false}).addTo(map);
   state.markers = L.layerGroup().addTo(map);
   state.line = L.layerGroup().addTo(map);
+  state.labels = L.layerGroup().addTo(map);
+  state.arrows = L.layerGroup().addTo(map);
+  ui.minutes.onchange = ui.interval.onchange = drawLabels;
+  map.on("zoomend", drawLabels);
+  map.on("moveend", drawArrows);
   state.location = L.layerGroup().addTo(map);
   map.on("click", event => addPoint(event.latlng.wrap()));
   map.on("dragstart zoomstart", () => {
@@ -62,6 +74,7 @@ async function start() {
     if (!ui.speed.validity.valid) return;
     state.speed = ui.speed.valueAsNumber;
     showRoute();
+    drawLabels();
     save();
   };
   ui.speed.onblur = () => { ui.speed.value = state.speed; };
@@ -76,7 +89,6 @@ async function start() {
     if (event.shiftKey || event.code === "KeyY") ui.redo.click();
     else ui.undo.click();
   });
-  ui.profile.open = !matchMedia("(max-width: 700px), (max-height: 550px)").matches;
   new ResizeObserver(drawChart).observe(ui.chart.parentElement);
   new ResizeObserver(() => map.invalidateSize({pan: false})).observe(ui.map);
   showStatus(t("first"));
@@ -100,6 +112,32 @@ async function start() {
     ui.storage.className = "error";
   }
   if (!state.touchedMap) locate(false);
+}
+
+/** Выделяет дорожки из открытых данных поверх одной подложки */
+async function addTrails(group) {
+  try {
+    const source = await getJson("https://tiles.openfreemap.org/planet");
+    const styles = Object.fromEntries(source.vector_layers.map(layer => [layer.id, []]));
+    styles.transportation = tags => {
+      if (!["path", "track"].includes(tags.class) || tags.access === "no" || tags.access === "private") return [];
+      return [
+        {color: "#b28a26", weight: 3.4, opacity: .94},
+        {color: "#fff9c6", weight: 1.8, opacity: 1}
+      ];
+    };
+    const grid = L.vectorGrid.protobuf(source.tiles[0], {
+      minZoom: 14, maxNativeZoom: source.maxzoom, maxZoom: 19, zIndex: 2,
+      vectorTileLayerStyles: styles,
+      attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a>'
+    });
+    // При сбое отдельного тайла оставляем базовую карту доступной
+    const readTile = grid._getVectorTilePromise.bind(grid);
+    grid._getVectorTilePromise = coords => readTile(coords).catch(() => ({layers: {}}));
+    grid.addTo(group);
+  } catch {
+    if (ui.layer.value === "paths") showStatus(t("noPaths"), true);
+  }
 }
 
 /** Открывает базу браузера и читает последний трек */
@@ -187,11 +225,20 @@ function changePoints(points, remember = true, restored = null) {
     state.history.push(state.points);
     state.future.length = 0;
   }
-  state.points = points;
   state.request?.abort();
-  clearTimeout(state.timer);
+  clearTimeout(state.heightTimer);
+  const previous = state.route;
+  const extend = previous && points.length === state.points.length + 1 &&
+    state.points.every((point, index) => point.equals(points[index]));
+  state.points = points;
   state.route = restored;
+  state.labels.clearLayers();
+  state.arrows.clearLayers();
   state.line.clearLayers();
+  if (!restored && points.length >= 2) {
+    if (extend) drawLine(previous.track);
+    L.polyline(extend ? points.slice(-2) : points, {color: "#cf512f", dashArray: "5 7", interactive: false}).addTo(state.line);
+  }
   showPoints();
   showRoute();
   save();
@@ -208,7 +255,7 @@ function changePoints(points, remember = true, restored = null) {
     return;
   }
   showStatus(t("routing"));
-  state.timer = setTimeout(() => buildRoute(points, controller.signal), 240);
+  buildRoute(points, controller.signal);
 }
 
 /** Показывает одну общую метку для совпадающих старта и финиша */
@@ -226,8 +273,8 @@ function showPoints() {
     if (closed && index === count - 1) return;
     const shared = closed && index === 0;
     const icon = L.divIcon({
-      className: index > 0 && index === count - 1 ? "marker finish" : "marker",
-      html: shared ? "1↻" : String(index + 1), iconSize: [29, 29], iconAnchor: [14, 14]
+      className: index === 0 ? "marker start" : index === count - 1 ? "marker finish" : "marker",
+      html: "", iconSize: [28, 28], iconAnchor: [14, 14]
     });
     const pin = L.marker(point, {icon, draggable: true, title: shared ? t("start") + " / " + t("end") : label}).addTo(state.markers);
     pin.on("dragend", () => {
@@ -256,7 +303,8 @@ function fitRoute() {
 
 /** Читает JSON с ограничением времени */
 async function getJson(url, signal) {
-  const response = await fetch(url, {signal: AbortSignal.any([signal, AbortSignal.timeout(18000)])});
+  const timeout = AbortSignal.timeout(18000);
+  const response = await fetch(url, {signal: signal ? AbortSignal.any([signal, timeout]) : timeout});
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
@@ -286,17 +334,103 @@ async function buildRoute(points, signal) {
     showRoute();
     save();
   } catch {
-    if (!signal.aborted) showStatus(t("noRoute"), true);
+    if (!signal.aborted) {
+      state.line.clearLayers();
+      showStatus(t("noRoute"), true);
+    }
     return;
   }
-  await loadHeights(signal);
+  showStatus(t("elevation"));
+  state.heightTimer = setTimeout(() => loadHeights(signal), 500);
 }
 
 /** Рисует трек с контрастной обводкой */
 function drawLine(track) {
+  state.line.clearLayers();
   const latlngs = track.map(([lon, lat]) => [lat, lon]);
   L.polyline(latlngs, {color: "#fffaf2", weight: 9, interactive: false}).addTo(state.line);
   L.polyline(latlngs, {color: "#cf512f", weight: 5, interactive: false}).addTo(state.line);
+  drawLabels();
+}
+
+/** Размещает подписи по накопленной длине с учётом масштаба и скорости */
+function drawLabels() {
+  state.labels.clearLayers();
+  const route = state.route;
+  if (!route) return;
+  const zoom = state.map.getZoom();
+  const autoStep = zoom >= 16 ? 500 : zoom >= 13 ? 1000 : zoom >= 11 ? 5000 : 10000;
+  const step = ui.interval.value === "auto" ? autoStep : Number(ui.interval.value);
+  const minutes = Number(ui.minutes.value);
+  const times = minutes * state.speed * 1000 / 60;
+  const used = [];
+  const {distances, track, meters} = route;
+  for (const [gap, clock] of [[step, false], [times, true]]) {
+    if (!gap) continue;
+    let index = 1;
+    for (let n = 1; n * gap < meters; n++) {
+      const target = n * gap / meters * distances.at(-1);
+      while (index < track.length - 1 && distances[index] < target) index++;
+      const fraction = (target - distances[index - 1]) / (distances[index] - distances[index - 1] || 1);
+      const [lon, lat] = track[index - 1];
+      const [endLon, endLat] = track[index];
+      const point = [lat + (endLat - lat) * fraction, lon + (endLon - lon) * fraction];
+      const offset = clock && step ? 24 : 0;
+      const pixel = state.map.project(point).add([0, offset]);
+      if (used.some(other => Math.abs(other.x - pixel.x) < 66 && Math.abs(other.y - pixel.y) < 23)) continue;
+      used.push(pixel);
+      const text = clock ? formatTime(n * minutes) : number.format(n * gap / 1000) + " " + t("km");
+      const icon = L.divIcon({
+        className: clock ? "milestone clock" : "milestone",
+        html: `<span>${text}</span>`, iconSize: [66, 22], iconAnchor: [33, 11 - offset]
+      });
+      L.marker(point, {icon, keyboard: false, interactive: false, zIndexOffset: -1000}).addTo(state.labels);
+    }
+  }
+  drawArrows();
+}
+
+/** Расставляет стрелки по видимой части пути в направлении движения */
+function drawArrows() {
+  state.arrows.clearLayers();
+  if (!state.route) return;
+  const {map, route} = state;
+  const size = map.getSize();
+  const occupied = [...state.labels.getLayers(), ...state.markers.getLayers()]
+    .map(marker => map.latLngToContainerPoint(marker.getLatLng()));
+  const visible = L.bounds([-20, -20], [size.x + 20, size.y + 20]);
+  let previous;
+  let remaining = 52;
+  for (const [lon, lat] of route.track) {
+    const end = map.latLngToContainerPoint([lat, lon]);
+    const start = previous;
+    previous = end;
+    if (!start || start.equals(end)) continue;
+    const length = start.distanceTo(end);
+    const delta = end.subtract(start);
+    const angle = Math.atan2(delta.y, delta.x);
+    while (remaining <= length) {
+      const position = start.add(delta.multiplyBy(remaining / length));
+      remaining += 110;
+      if (!visible.contains(position)) continue;
+      // При совпадении встречных стрелок сдвигаем вторую вдоль линии
+      if (occupied.some(point => point.distanceTo(position) < 34)) {
+        if (remaining - 110 + 40 > length) continue;
+        position.x += 40 * Math.cos(angle);
+        position.y += 40 * Math.sin(angle);
+        if (occupied.some(point => point.distanceTo(position) < 34)) continue;
+      }
+      occupied.push(position);
+      const icon = L.divIcon({
+        className: "direction", iconSize: [12, 12],
+        html: `<i style="transform:rotate(${angle}rad)"></i>`
+      });
+      L.marker(map.containerPointToLatLng(position), {
+        icon, interactive: false, keyboard: false, zIndexOffset: -2000
+      }).addTo(state.arrows);
+    }
+    remaining -= length;
+  }
 }
 
 /** Добавляет высоты к текущему треку */
@@ -353,14 +487,10 @@ async function getProfile(route, signal) {
 function showRoute() {
   const route = state.route;
   const profile = route?.profile;
-  ui.export.disabled = !route || route.loadingProfile;
+  ui.export.disabled = !route;
   ui.distance.textContent = route ? formatDistance(route.meters) : "—";
   const minutes = route ? Math.max(1, Math.round(route.meters * 60 / (state.speed * 1000))) : 0;
-  const hours = Math.floor(minutes / 60);
-  const duration = [];
-  if (hours) duration.push(hours + " " + t("h"));
-  if (minutes % 60) duration.push(minutes % 60 + " " + t("min"));
-  ui.time.textContent = duration.join(" ") || "—";
+  ui.time.textContent = formatTime(minutes);
   let up = 0;
   let down = 0;
   if (profile) {
@@ -376,8 +506,19 @@ function showRoute() {
   ui.descent.textContent = profile ? `−${Math.round(down)} ${t("m")}` : "—";
   ui.range.textContent = profile ? `${Math.min(...profile)}–${Math.max(...profile)} ${t("m")}` : "";
   ui.chart.hidden = !profile;
-  ui.profile.hidden = !profile;
+  ui.profile.hidden = !route;
+  if (route?.loadingProfile) ui.range.textContent = t("elevation");
+  else if (route && !profile) ui.range.textContent = t("noHeight");
   drawChart();
+}
+
+/** Форматирует длительность движения */
+function formatTime(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const duration = [];
+  if (hours) duration.push(hours + " " + t("h"));
+  if (minutes % 60) duration.push(minutes % 60 + " " + t("min"));
+  return duration.join(" ") || "—";
 }
 
 /** Для коротких треков показывает метры */

@@ -3,11 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Тропомер</title>
+  <title>Тропомер — построить пеший маршрут по тропам и скачать GPX</title>
+  <meta name="description" content="Постройте пеший маршрут по точкам на карте, узнайте длину, время в пути и набор высоты. Скачивайте GPS-треки в GPX и KML бесплатно и без подписки.">
+  <link rel="canonical" href="https://tropomer.ru/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://tropomer.ru/">
+  <meta property="og:title" content="Тропомер — планировщик пеших маршрутов">
+  <meta property="og:description" content="Походная карта, расчёт времени и профиль высот. Скачать GPX и KML всегда можно бесплатно.">
+  <meta property="og:image" content="https://tropomer.ru/preview.jpg">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Тропомер",
+    "alternateName": "Tropomer",
+    "url": "https://tropomer.ru/",
+    "applicationCategory": "TravelApplication",
+    "operatingSystem": "Any",
+    "inLanguage": ["ru", "en"],
+    "description": "Планировщик пеших маршрутов по тропам с профилем высот и экспортом GPS-треков в GPX и KML.",
+    "isAccessibleForFree": true,
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "RUB"}
+  }
+  </script>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js"></script>
   <script defer src="i18n.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -27,7 +50,7 @@
     <div id="map" data-label="map"></div>
     <section class="panel">
       <div class="row heading">
-        <h1 data-text="heading"></h1>
+        <h1 data-text="heading">Пеший маршрут</h1>
         <button id="collapse" data-label="collapse" aria-expanded="true" aria-controls="body">⌃</button>
       </div>
       <dl>
@@ -42,6 +65,26 @@
           <button id="reverse" disabled>⇄ <span data-text="reverse"></span></button>
           <button id="loop" disabled>⤾ <span data-text="loop"></span></button>
         </div>
+        <details id="labels">
+          <summary data-text="labels"></summary>
+          <label class="row"><span data-text="distance"></span>
+            <select id="interval">
+              <option value="auto" data-text="auto"></option>
+              <option value="0" data-text="off"></option>
+              <option value="500" data-text="half"></option>
+              <option value="1000" data-text="one"></option>
+              <option value="5000" data-text="five"></option>
+            </select>
+          </label>
+          <label class="row"><span data-text="time"></span>
+            <select id="minutes">
+              <option value="0" data-text="off"></option>
+              <option value="15" data-text="quarter"></option>
+              <option value="30" data-text="thirty"></option>
+              <option value="60" data-text="hour"></option>
+            </select>
+          </label>
+        </details>
         <details id="list">
           <summary><span data-text="points"></span> · <span id="point-count">0</span></summary>
           <ol id="points"></ol>
@@ -54,16 +97,20 @@
       </div>
       <div id="map-status" role="status"></div>
       <div id="storage" role="status"></div>
+      <footer>
+        <div data-text="free">Скачивание GPS-треков всегда бесплатно и без подписки</div>
+        <span data-text="ai">Сайт создан с помощью ИИ</span> · <a href="https://github.com/psergeev/tropomer.ru" target="_blank" rel="noopener">GitHub</a>
+      </footer>
     </section>
     <nav>
-      <select id="layer" data-label="layer"><option value="hike" data-text="hike"></option><option value="osm" data-text="osm"></option></select>
+      <select id="layer" data-label="layer"><option value="paths" data-text="paths"></option><option value="hike" data-text="hike"></option><option value="osm" data-text="osm"></option></select>
       <button id="zoom-in" data-label="zoomIn">+</button>
       <button id="zoom-out" data-label="zoomOut">−</button>
       <button id="locate" data-label="locate">◎</button>
       <button id="fit" data-label="fit" disabled>⛶</button>
     </nav>
   </main>
-  <details id="profile" open hidden>
+  <details id="profile" hidden>
     <summary><span data-text="profile"></span> <span id="range"></span></summary>
     <div class="plot"><canvas id="chart" role="img" data-label="profile" hidden></canvas></div>
   </details>

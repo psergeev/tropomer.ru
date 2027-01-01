@@ -6,6 +6,9 @@ const locale = language === "ru" ? "ru-RU" : "en-GB";
 const number = new Intl.NumberFormat(locale, {maximumFractionDigits: 2});
 const strings = {
   brand: ["Тропомер", "Tropomer"],
+  title: ["Тропомер — построить пеший маршрут по тропам и скачать GPX", "Tropomer — Hiking route planner and free GPX downloads"],
+  free: ["Скачивание GPS-треков всегда бесплатно и без подписки", "GPS track downloads are always free. No subscription required."],
+  ai: ["Сайт создан с помощью ИИ", "Built with AI"],
   heading: ["Пеший маршрут", "Hiking route"],
   undo: ["Отменить", "Undo"],
   redo: ["Повторить", "Redo"],
@@ -26,11 +29,22 @@ const strings = {
   reverse: ["Развернуть", "Reverse"],
   loop: ["Замкнуть", "Close loop"],
   points: ["Точки", "Waypoints"],
+  labels: ["Метки на маршруте", "Route labels"],
+  auto: ["По масштабу", "Auto"],
+  off: ["Выкл.", "Off"],
+  half: ["0,5 км", "0.5 km"],
+  one: ["1 км", "1 km"],
+  five: ["5 км", "5 km"],
+  quarter: ["15 мин", "15 min"],
+  thirty: ["30 мин", "30 min"],
+  hour: ["1 ч", "1 h"],
   center: ["+ В центре карты", "+ At map centre"],
   clear: ["Очистить", "Clear"],
   example: ["Открыть пример", "Try example"],
   layer: ["Вид карты", "Map style"],
-  hike: ["Походная", "Hiking"],
+  paths: ["Тропы", "Trails"],
+  hike: ["Рельеф", "Terrain"],
+  noPaths: ["Подсветка троп недоступна", "Trail highlights unavailable"],
   osm: ["Обычная", "Standard"],
   zoomIn: ["Приблизить", "Zoom in"],
   zoomOut: ["Отдалить", "Zoom out"],
@@ -63,7 +77,7 @@ function t(key) {
 }
 
 document.documentElement.lang = language;
-document.title = t("brand") + " · " + t("heading");
+document.title = t("title");
 for (const node of document.querySelectorAll("[data-text]")) node.textContent = t(node.dataset.text);
 for (const node of document.querySelectorAll("[data-label]")) {
   node.title = t(node.dataset.label);
