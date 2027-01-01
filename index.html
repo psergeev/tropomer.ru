@@ -5,13 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Тропомер — построить пеший маршрут по тропам и скачать GPX</title>
   <meta name="description" content="Постройте пеший маршрут по точкам на карте, узнайте длину, время в пути и набор высоты. Скачивайте GPS-треки в GPX и KML бесплатно и без подписки.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#19372b">
   <link rel="canonical" href="https://tropomer.ru/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://tropomer.ru/">
+  <meta property="og:site_name" content="Тропомер">
   <meta property="og:title" content="Тропомер — планировщик пеших маршрутов">
   <meta property="og:description" content="Походная карта, расчёт времени и профиль высот. Скачать GPX и KML всегда можно бесплатно.">
   <meta property="og:locale" content="ru_RU">
   <meta property="og:image" content="https://tropomer.ru/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="800">
+  <meta property="og:image:alt" content="Карта пешего маршрута с профилем высот в Тропомере">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Тропомер — планировщик пеших маршрутов">
+  <meta name="twitter:description" content="Постройте маршрут по тропам, оцените время и набор высоты, скачайте GPX или KML бесплатно.">
+  <meta name="twitter:image" content="https://tropomer.ru/preview.jpg">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -19,10 +30,17 @@
     "name": "Тропомер",
     "alternateName": "Tropomer",
     "url": "https://tropomer.ru/",
+    "image": "https://tropomer.ru/preview.jpg",
     "applicationCategory": "TravelApplication",
     "operatingSystem": "Any",
     "inLanguage": ["ru", "en"],
     "description": "Планировщик пеших маршрутов по тропам с профилем высот и экспортом GPS-треков в GPX и KML.",
+    "featureList": [
+      "Планирование пеших маршрутов по тропам OpenStreetMap",
+      "Профиль высот и расчёт набора высоты",
+      "Экспорт GPS-треков в GPX и KML",
+      "Сохранение маршрутов в браузере"
+    ],
     "isAccessibleForFree": true,
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "RUB"}
   }
@@ -38,10 +56,10 @@
   <link rel="dns-prefetch" href="//valhalla1.openstreetmap.de">
   <link rel="dns-prefetch" href="//brouter.de">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js"></script>
-  <script defer src="i18n.js?v=9"></script>
+  <script defer src="i18n.js?v=10"></script>
   <script defer src="app.js?v=9"></script>
 </head>
 <body>
@@ -136,6 +154,7 @@
       <footer>
         <div data-text="free">Скачивание GPS-треков всегда бесплатно и без подписки</div>
         <span data-text="ai">Сайт создан с помощью ИИ</span> · <a href="https://github.com/psergeev/tropomer.ru" target="_blank" rel="noopener">GitHub</a>
+        <p class="about" data-text="seoAbout">Тропомер — бесплатный онлайн-планировщик пеших маршрутов по тропам и дорогам OpenStreetMap. Постройте маршрут по точкам на карте, оцените длину, время в пути, набор и сброс высоты, посмотрите профиль высот и скачайте GPS-трек в GPX или KML — без регистрации и подписки. Официальные пешие и велосипедные маршруты Ленинградской области показаны на карте.</p>
       </footer>
     </section>
     <nav>

@@ -9,6 +9,7 @@ const strings = {
   title: ["Тропомер — построить пеший маршрут по тропам и скачать GPX", "Tropomer — Hiking route planner and free GPX downloads"],
   free: ["Скачивание GPS-треков всегда бесплатно и без подписки", "GPS track downloads are always free. No subscription required."],
   ai: ["Сайт создан с помощью ИИ", "Built with AI"],
+  seoAbout: ["Тропомер — бесплатный онлайн-планировщик пеших маршрутов по тропам и дорогам OpenStreetMap. Постройте маршрут по точкам на карте, оцените длину, время в пути, набор и сброс высоты, посмотрите профиль высот и скачайте GPS-трек в GPX или KML — без регистрации и подписки. Официальные пешие и велосипедные маршруты Ленинградской области показаны на карте.", "Tropomer is a free online hiking route planner built on OpenStreetMap trails and roads. Plan a route point by point, check distance, moving time, ascent and descent, view the elevation profile and download the GPS track as GPX or KML — no sign-up or subscription. Official hiking and cycling routes of Leningrad Oblast are shown on the map."],
   heading: ["Пеший маршрут", "Hiking route"],
   undo: ["Отменить", "Undo"],
   redo: ["Повторить", "Redo"],
@@ -106,7 +107,13 @@ const meta = {
     ogDescription: "Походная карта, расчёт времени и профиль высот. Скачать GPX и KML всегда можно бесплатно.",
     ogLocale: "ru_RU",
     name: "Тропомер",
-    ldDescription: "Планировщик пеших маршрутов по тропам с профилем высот и экспортом GPS-треков в GPX и KML."
+    ldDescription: "Планировщик пеших маршрутов по тропам с профилем высот и экспортом GPS-треков в GPX и KML.",
+    ldFeatures: [
+      "Планирование пеших маршрутов по тропам OpenStreetMap",
+      "Профиль высот и расчёт набора высоты",
+      "Экспорт GPS-треков в GPX и KML",
+      "Сохранение маршрутов в браузере"
+    ]
   },
   en: {
     description: "Build a hiking route point by point on the map, check distance, moving time and elevation gain. Download GPS tracks as GPX and KML for free, with no subscription.",
@@ -114,7 +121,13 @@ const meta = {
     ogDescription: "Hiking map, time estimates and elevation profile. Download GPX and KML for free.",
     ogLocale: "en_US",
     name: "Tropomer",
-    ldDescription: "Hiking route planner with elevation profile and GPX/KML export."
+    ldDescription: "Hiking route planner with elevation profile and GPX/KML export.",
+    ldFeatures: [
+      "Hiking route planning on OpenStreetMap trails",
+      "Elevation profile and ascent calculation",
+      "GPX and KML track export",
+      "Saved routes in the browser"
+    ]
   }
 }[language === "ru" ? "ru" : "en"];
 const setMeta = (selector, value) => {
@@ -125,12 +138,15 @@ setMeta('meta[name="description"]', meta.description);
 setMeta('meta[property="og:title"]', meta.ogTitle);
 setMeta('meta[property="og:description"]', meta.ogDescription);
 setMeta('meta[property="og:locale"]', meta.ogLocale);
+setMeta('meta[name="twitter:title"]', meta.ogTitle);
+setMeta('meta[name="twitter:description"]', meta.ogDescription);
 const ld = document.querySelector('script[type="application/ld+json"]');
 if (ld) {
   try {
     const data = JSON.parse(ld.textContent);
     data.name = meta.name;
     data.description = meta.ldDescription;
+    data.featureList = meta.ldFeatures;
     ld.textContent = JSON.stringify(data);
   } catch {}
 }
