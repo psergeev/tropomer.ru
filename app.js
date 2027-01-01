@@ -384,6 +384,29 @@ function outlineFromTrack(track) {
   return outline;
 }
 
+const savedColors = ["#3e6a8a", "#9a4f97", "#c56a2f", "#248f7a", "#c24252", "#7e8f2f", "#6b55a8", "#a85c3a"];
+
+/** Выбирает цвет для нового сохранённого маршрута */
+function pickSavedColor(items) {
+  const used = new Set(items.map(item => item.color).filter(Boolean));
+  return savedColors.find(color => !used.has(color)) || savedColors[items.length % savedColors.length];
+}
+
+/** Даёт разным сохранённым маршрутам разные цвета */
+function ensureSavedColors(items) {
+  const used = new Set();
+  let changed = false;
+  for (const item of items) {
+    if (!item) continue;
+    if (!item.color || used.has(item.color)) {
+      item.color = savedColors.find(color => !used.has(color)) || savedColors[used.size % savedColors.length];
+      changed = true;
+    }
+    used.add(item.color);
+  }
+  return changed;
+}
+
 /** Короткая запись для списка сохранённых маршрутов */
 function savedSummary(record) {
   return {
@@ -393,6 +416,7 @@ function savedSummary(record) {
     updatedAt: record.updatedAt,
     speed: record.speed,
     meters: Number(record.route?.meters) || 0,
+    color: record.color || null,
     path: Array.isArray(record.path) ? record.path : outlineFromTrack(record.route?.track)
   };
 }
@@ -407,7 +431,7 @@ function drawSavedRoutes() {
     for (let i = 0; i < routes.length; i++) {
       if (token !== state.savedToken) return;
       L.polyline(routes[i].path, {
-        renderer: state.savedCanvas, color: "#3e6a8a", weight: 3, opacity: .72,
+        renderer: state.savedCanvas, color: routes[i].color || savedColors[0], weight: 3, opacity: .78,
         interactive: false, lineCap: "round", lineJoin: "round"
       }).addTo(state.savedLayer);
       if ((i + 1) % 20 === 0) await nextTask();
@@ -425,7 +449,13 @@ function readSavedRoutes() {
     list.onsuccess = () => {
       const existing = Array.isArray(list.result?.items) ? list.result.items : null;
       if (existing && existing.every(item => !item || Array.isArray(item.path))) {
-        resolve([...existing].sort((a, b) => b.updatedAt - a.updatedAt));
+        const items = [...existing].sort((a, b) => b.updatedAt - a.updatedAt);
+        if (ensureSavedColors(items)) {
+          try {
+            state.db.transaction("routes", "readwrite").objectStore("routes").put({items}, "saved-list");
+          } catch {}
+        }
+        resolve(items);
         return;
       }
       const all = state.db.transaction("routes").objectStore("routes").getAll();
@@ -434,6 +464,7 @@ function readSavedRoutes() {
         const records = (all.result || []).filter(item => item?.kind === "saved");
         const items = (records.length ? records.map(savedSummary) : existing || [])
           .sort((a, b) => b.updatedAt - a.updatedAt);
+        ensureSavedColors(items);
         if (records.length) {
           try {
             state.db.transaction("routes", "readwrite").objectStore("routes").put({items}, "saved-list");
@@ -536,13 +567,14 @@ async function saveRoute() {
     while (state.savedRoutes.some(item => item.name === name)) name = base + " (" + number++ + ")";
   }
   const route = state.route ? {...state.route, loadingProfile: false} : null;
+  const color = existing?.color || pickSavedColor(state.savedRoutes);
   const record = {
     kind: "saved", version: draftVersion, savedId, name,
     createdAt: existing?.createdAt || Date.now(),
     updatedAt: Date.now(),
     points: state.points.map(point => [point.lat, point.lng]),
     speed: state.speed,
-    route,
+    route, color,
     path: outlineFromTrack(route?.track),
     segments: state.segments, profiles: state.profiles, elevations: state.elevations,
     layer: ui.layer.value, interval: ui.interval.value, minutes: ui.minutes.value
