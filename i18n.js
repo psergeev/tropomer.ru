@@ -68,7 +68,8 @@ const strings = {
   saved: ["Сохранено в этом браузере", "Saved in this browser"],
   saving: ["Сохраняем…", "Saving…"],
   unsaved: ["Автосохранение недоступно", "Autosave unavailable"],
-  cleared: ["Маршрут удалён из браузера", "Route cleared from this browser"],
+  cleared: ["Маршрут очищен · можно отменить", "Route cleared · undo available"],
+  failedPart: ["Участок", "Section"],
   issue: ["Ошибка на карте", "Report map issue"]
 };
 
