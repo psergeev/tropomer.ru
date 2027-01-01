@@ -35,7 +35,7 @@ else start();
 
 /** Запускает карту и восстанавливает последний маршрут */
 async function start() {
-  const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true}).setView(city, 12);
+  const map = L.map(ui.map, {zoomControl: false, doubleClickZoom: false, worldCopyJump: true, minZoom: 0, maxZoom: 19}).setView(city, 12);
   state.map = map;
   state.routeCanvas = L.canvas({padding: 0.1});
   for (const [name, zIndex] of [["officialRoutes", 350], ["officialLabels", 360], ["savedRoutes", 370], ["savedHighlight", 450]]) {
@@ -109,7 +109,7 @@ async function start() {
   };
   useLayer(ui.layer.value);
   state.setLayer = value => {
-    if (!layers[value]) return;
+    if (!layers[value] || value === ui.layer.value) return;
     ui.layer.value = value;
     useLayer(value);
   };
@@ -1000,7 +1000,7 @@ async function openSavedRoute(savedId) {
   ui.speed.value = state.speed;
   if (record.interval) ui.interval.value = record.interval;
   if (record.minutes) ui.minutes.value = record.minutes;
-  if (record.layer) state.setLayer(record.layer);
+  if (record.layer && record.layer !== ui.layer.value) state.setLayer(record.layer);
   const restore = list => (list || []).map(point => L.latLng(point));
   const points = restore(record.points);
   const current = record.version === draftVersion;
