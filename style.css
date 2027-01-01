@@ -20,7 +20,7 @@ header { background: #19372b; padding: 10px 20px; gap: 32px; color: white; }
 main { position: relative; flex: 1; min-height: 0; isolation: isolate; }
 #map { position: absolute; inset: 0; background: #dfe9db; cursor: crosshair; }
 #map .leaflet-control-attribution { font-size: 10px; }
-#map .leaflet-tile-pane img { filter: sepia(.35) saturate(.9) hue-rotate(35deg) brightness(1.03) contrast(.9); }
+#map .leaflet-tile-pane img { filter: saturate(1.2) contrast(1.08) brightness(1.03) hue-rotate(16deg); }
 #map.paths .leaflet-tile-pane path { vector-effect: non-scaling-stroke; pointer-events: none; }
 .panel, nav { position: absolute; z-index: 500; top: 16px; }
 .panel, nav > * { background: #fffefa; box-shadow: 0 2px 15px #1a311e29, 0 0 0 1px #19372b15; }

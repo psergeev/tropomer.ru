@@ -157,10 +157,7 @@ async function addTrails(group) {
     const styles = Object.fromEntries(source.vector_layers.map(layer => [layer.id, []]));
     styles.transportation = tags => {
       if (!["path", "track"].includes(tags.class) || tags.access === "no" || tags.access === "private") return [];
-      return [
-        {color: "#b28a26", weight: 3.4, opacity: .94},
-        {color: "#fff9c6", weight: 1.8, opacity: 1}
-      ];
+      return {color: "#b45242", weight: 2, opacity: .85, dashArray: "4 5"};
     };
     const grid = L.vectorGrid.protobuf(source.tiles[0], {
       minZoom: 14, maxNativeZoom: source.maxzoom, maxZoom: 19, zIndex: 2,
