@@ -2,6 +2,7 @@
 
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 const city = [59.95, 30.27];
+const routeVersion = 2;
 const example = [[60.009479, 30.217289], [60.007585, 30.209329], [60.011909, 30.192278]];
 const state = {
   points: [], history: [], future: [], route: null, request: null, touchedMap: false,
@@ -107,9 +108,10 @@ async function start() {
       state.speed = saved.speed;
       ui.speed.value = state.speed;
       const points = saved.points.map(([lat, lng]) => L.latLng(lat, lng));
-      changePoints(points, false, saved.route);
+      const restored = saved.route?.version === routeVersion ? saved.route : null;
+      changePoints(points, false, restored);
       fitRoute();
-      state.fitPending = !saved.route?.profile;
+      state.fitPending = !restored?.profile;
       return;
     }
   } catch {
@@ -319,7 +321,7 @@ async function getJson(url, signal) {
 async function buildRoute(points, signal) {
   const params = new URLSearchParams({
     lonlats: points.map(({lat, lng}) => `${lng.toFixed(6)},${lat.toFixed(6)}`).join("|"),
-    profile: "hiking-beta", alternativeidx: "0", format: "geojson"
+    profile: "hiking-beta", "profile:shortest_way": "1", alternativeidx: "0", format: "geojson"
   });
   try {
     const result = await getJson(`https://brouter.de/brouter?${params}`, signal);
@@ -335,7 +337,7 @@ async function buildRoute(points, signal) {
     }
     if (distances.at(-1) < 1) throw new Error("empty");
     const meters = Number(feature.properties?.["track-length"]) || distances.at(-1);
-    state.route = {track, distances, meters, profile: null, loadingProfile: true};
+    state.route = {version: routeVersion, track, distances, meters, profile: null, loadingProfile: true};
     drawLine(track);
     showRoute();
     save();
@@ -488,7 +490,56 @@ async function getProfile(route, signal) {
   });
   const data = await getJson(`https://api.open-meteo.com/v1/elevation?${params}`, signal);
   if (data.elevation?.length !== count || !data.elevation.every(Number.isFinite)) throw new Error("elevation");
-  return data.elevation;
+  return smoothHeights(data.elevation, length / (count - 1));
+}
+
+/** Убирает одиночные скачки и сглаживает шум в пределах ста метров */
+function smoothHeights(values, step) {
+  const radius = Math.min(3, Math.floor(100 / step));
+  if (!radius || values.length < 5) return values;
+  const median = values.map((value, i) => {
+    const start = Math.max(0, i - radius);
+    const end = Math.min(values.length, i + radius + 1);
+    const nearby = values.slice(start, end).sort((a, b) => a - b);
+    const mid = Math.floor(nearby.length / 2);
+    return nearby.length % 2 ? nearby[mid] : (nearby[mid - 1] + nearby[mid]) / 2;
+  });
+  return median.map((value, i) => {
+    let total = 0;
+    let weight = 0;
+    for (let j = Math.max(0, i - radius); j <= Math.min(i + radius, median.length - 1); j++) {
+      const part = radius + 1 - Math.abs(i - j);
+      total += median[j] * part;
+      weight += part;
+    }
+    return Math.round(total / weight * 10) / 10;
+  });
+}
+
+/** Учитывает вершины и впадины только после заметной смены направления */
+function heightTotals(profile) {
+  let up = 0;
+  let down = 0;
+  let base = profile[0];
+  let peak = base;
+  for (const height of profile.slice(1)) {
+    if (peak > base && peak - height >= 4) {
+      up += peak - base;
+      base = peak;
+    } else if (peak < base && height - peak >= 4) {
+      down += base - peak;
+      base = peak;
+    }
+    if (peak === base) {
+      if (Math.abs(height - base) >= 4) peak = height;
+    } else {
+      peak = peak > base ? Math.max(peak, height) : Math.min(peak, height);
+    }
+  }
+  const change = profile.at(-1) - base;
+  up += Math.max(change, 0);
+  down += Math.max(-change, 0);
+  return {up: Math.round(up), down: Math.round(down)};
 }
 
 /** Обновляет показатели и доступность файла */
@@ -499,20 +550,10 @@ function showRoute() {
   ui.distance.textContent = route ? formatDistance(route.meters) : "—";
   const minutes = route ? Math.max(1, Math.round(route.meters * 60 / (state.speed * 1000))) : 0;
   ui.time.textContent = formatTime(minutes);
-  let up = 0;
-  let down = 0;
-  if (profile) {
-    let base = profile[0];
-    for (const height of profile.slice(1)) {
-      if (Math.abs(height - base) < 3) continue;
-      up += Math.max(0, height - base);
-      down += Math.max(0, base - height);
-      base = height;
-    }
-  }
-  ui.ascent.textContent = profile ? `+${Math.round(up)} ${t("m")}` : "—";
-  ui.descent.textContent = profile ? `−${Math.round(down)} ${t("m")}` : "—";
-  ui.range.textContent = profile ? `${Math.min(...profile)}–${Math.max(...profile)} ${t("m")}` : "";
+  const totals = profile && heightTotals(profile);
+  ui.ascent.textContent = profile ? `≈ +${totals.up} ${t("m")}` : "—";
+  ui.descent.textContent = profile ? `≈ −${totals.down} ${t("m")}` : "—";
+  ui.range.textContent = profile ? `${number.format(Math.min(...profile))}–${number.format(Math.max(...profile))} ${t("m")}` : "";
   ui.chart.hidden = !profile;
   ui.profile.hidden = !route;
   if (route?.loadingProfile) ui.range.textContent = t("elevation");
