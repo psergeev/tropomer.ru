@@ -70,6 +70,11 @@ async function start() {
     state.fitPending = true;
   };
   ui.export.onclick = download;
+  ui.retry.onclick = () => {
+    ui.retry.hidden = true;
+    if (state.route) loadHeights(state.request.signal);
+    else changePoints(state.points, false);
+  };
   ui.speed.oninput = () => {
     if (!ui.speed.validity.valid) return;
     state.speed = ui.speed.valueAsNumber;
@@ -219,6 +224,7 @@ function addPoint(point) {
 
 /** Перестраивает трек и отбрасывает запоздавшие ответы */
 function changePoints(points, remember = true, restored = null) {
+  ui.retry.hidden = true;
   state.touchedMap = true;
   state.fitPending = false;
   if (remember) {
@@ -336,6 +342,7 @@ async function buildRoute(points, signal) {
   } catch {
     if (!signal.aborted) {
       state.line.clearLayers();
+      ui.retry.hidden = false;
       showStatus(t("noRoute"), true);
     }
     return;
@@ -446,6 +453,7 @@ async function loadHeights(signal) {
     showStatus(t("more"));
   } catch {
     if (signal.aborted) return;
+    ui.retry.hidden = false;
     showStatus(t("noHeight"), true);
   }
   route.loadingProfile = false;

@@ -12,6 +12,7 @@ const strings = {
   heading: ["Пеший маршрут", "Hiking route"],
   undo: ["Отменить", "Undo"],
   redo: ["Повторить", "Redo"],
+  retry: ["Повторить расчёт", "Retry calculation"],
   download: ["Скачать", "Download"],
   format: ["Формат трека", "Track format"],
   map: ["Карта маршрута", "Route map"],
