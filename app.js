@@ -21,7 +21,9 @@ const state = {
   downloading: false, finishing: false, historyLimit: 100, persistedHistoryLimit: 20,
   snapControllers: new Set(), exampleMode: false, earlyEdit: false,
   earlySettings: {speed: false, interval: false, minutes: false, layer: false},
-  focusSavedOnBuild: false, savedDirty: false
+  focusSavedOnBuild: false, savedDirty: false,
+  distanceLabelItems: [], clockLabelItems: [], labelBusy: false,
+  clockFrame: 0, clockToken: 0, clockPending: false
 };
 
 /** Отдаёт очередь браузеру без долгой блокировки */
@@ -230,7 +232,7 @@ async function start() {
     state.savedDirty = true;
     state.speed = ui.speed.valueAsNumber;
     showRoute();
-    scheduleLabels();
+    scheduleClockLabels();
     scheduleSave();
   };
   ui.speed.onblur = () => { ui.speed.value = state.speed; };
@@ -1199,6 +1201,26 @@ function scheduleLabels() {
   });
 }
 
+/** Пересчитывает только временные подписи при смене скорости */
+function scheduleClockLabels() {
+  if (state.clockFrame) return;
+  state.clockFrame = requestAnimationFrame(() => {
+    state.clockFrame = 0;
+    updateClockLabels();
+  });
+}
+
+/** Полностью очищает подписи и отменяет их отрисовку */
+function clearLabels() {
+  state.labels.clearLayers();
+  state.distanceLabelItems = [];
+  state.clockLabelItems = [];
+  state.labelToken++;
+  state.clockToken++;
+  state.labelBusy = false;
+  state.clockPending = false;
+}
+
 /** Перерисовывает стрелки направления в следующем кадре */
 function scheduleArrows() {
   if (state.arrowFrame) return;
@@ -1389,7 +1411,7 @@ function restartRouteBuild() {
   state.request = new AbortController();
   const signal = state.request.signal;
   state.route = null;
-  state.labels.clearLayers();
+  clearLabels();
   state.arrows.clearLayers();
   resetLine();
   const points = state.points;
@@ -1501,7 +1523,7 @@ function addClickedPoint(raw) {
   state.points = points;
   state.route = null;
   state.request = new AbortController();
-  state.labels.clearLayers();
+  clearLabels();
   state.arrows.clearLayers();
   resetLine();
   const parts = points.slice(1).map((end, index) => ({
@@ -1583,7 +1605,7 @@ function changePoints(points, remember = true, restored = null, dirty = true) {
   points = state.points;
   state.route = routeMatches(restored, points) ? {...restored} : null;
   state.request = new AbortController();
-  state.labels.clearLayers();
+  clearLabels();
   state.arrows.clearLayers();
   resetLine();
   if (state.route && !state.route.profile) {
@@ -2237,12 +2259,54 @@ async function drawSlopeRoute(route, token) {
   L.polyline(track, {...style, color: "#fff8ea", weight: 2.4}).addTo(state.line);
 }
 
+/** Создаёт маркер подписи на маршруте */
+function makeLabelMarker(point, text, clock, offset, width, height) {
+  const className = clock ? "milestone clock" : "milestone";
+  const icon = L.divIcon({
+    className,
+    html: `<span>${text}</span>`, iconSize: [width, height], iconAnchor: [width / 2, height / 2 - offset]
+  });
+  const marker = L.marker(point, {icon, keyboard: false, interactive: false, zIndexOffset: -1000}).addTo(state.labels);
+  marker._labelText = text;
+  marker._labelClass = className;
+  marker._labelOffset = offset;
+  marker._labelWidth = width;
+  marker._labelHeight = height;
+  return marker;
+}
+
+/** Двигает существующую подпись и при необходимости меняет её текст */
+function setLabelMarker(marker, point, text) {
+  if (!marker.getLatLng().equals(point)) marker.setLatLng(point);
+  if (marker._labelText === text) return;
+  marker._labelText = text;
+  const span = marker.getElement()?.querySelector("span");
+  if (span) {
+    span.textContent = text;
+    return;
+  }
+  marker.setIcon(L.divIcon({
+    className: marker._labelClass,
+    html: `<span>${text}</span>`,
+    iconSize: [marker._labelWidth, marker._labelHeight],
+    iconAnchor: [marker._labelWidth / 2, marker._labelHeight / 2 - (marker._labelOffset || 0)]
+  }));
+}
+
 /** Размещает подписи по накопленной длине с учётом масштаба и скорости */
 async function drawLabels() {
   const token = ++state.labelToken;
+  state.clockToken++;
+  state.labelBusy = true;
+  state.clockPending = false;
   state.labels.clearLayers();
+  state.distanceLabelItems = [];
+  state.clockLabelItems = [];
   const route = state.route;
-  if (!route) return;
+  if (!route) {
+    state.labelBusy = false;
+    return;
+  }
   const zoom = state.map.getZoom();
   const autoStep = zoom >= 16 ? 500 : zoom >= 13 ? 1000 : zoom >= 11 ? 5000 : 10000;
   const step = ui.interval.value === "auto" ? autoStep : Number(ui.interval.value);
@@ -2298,11 +2362,8 @@ async function drawLabels() {
       if (collides(pixel.x, pixel.y)) continue;
       occupy(pixel.x, pixel.y);
       const text = clock ? formatTime(n * minutes) : number.format(n * gap / 1000) + " " + t("km");
-      const icon = L.divIcon({
-        className: clock ? "milestone clock" : "milestone",
-        html: `<span>${text}</span>`, iconSize: [width, height], iconAnchor: [width / 2, height / 2 - offset]
-      });
-      L.marker(point, {icon, keyboard: false, interactive: false, zIndexOffset: -1000}).addTo(state.labels);
+      const marker = makeLabelMarker(point, text, clock, offset, width, height);
+      (clock ? state.clockLabelItems : state.distanceLabelItems).push(marker);
       if (performance.now() > deadline) {
         await nextTask();
         if (token !== state.labelToken || state.route !== route) return;
@@ -2310,7 +2371,117 @@ async function drawLabels() {
       }
     }
   }
-  if (token === state.labelToken && state.route === route) scheduleArrows();
+  if (token === state.labelToken && state.route === route) {
+    state.labelBusy = false;
+    if (state.clockPending) {
+      state.clockPending = false;
+      scheduleClockLabels();
+    }
+    scheduleArrows();
+  }
+}
+
+/** Асинхронно передвигает временные подписи вдоль маршрута при смене скорости */
+async function updateClockLabels() {
+  const token = ++state.clockToken;
+  if (state.labelBusy) {
+    state.clockPending = true;
+    return;
+  }
+  const route = state.route;
+  if (!route) return;
+  const width = 72;
+  const height = 26;
+  const bounds = state.map.getBounds().pad(0.2);
+  const grid = new Map();
+  const collides = (x, y) => {
+    const cx = Math.floor(x / width);
+    const cy = Math.floor(y / height);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const cell = grid.get((cx + dx) + "," + (cy + dy));
+        if (!cell) continue;
+        for (const other of cell) {
+          if (Math.abs(other.x - x) < width && Math.abs(other.y - y) < height) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const occupy = (x, y) => {
+    const key = Math.floor(x / width) + "," + Math.floor(y / height);
+    const cell = grid.get(key);
+    if (cell) cell.push({x, y});
+    else grid.set(key, [{x, y}]);
+  };
+  for (const marker of state.distanceLabelItems) {
+    if (!state.labels.hasLayer(marker)) continue;
+    const pixel = state.map.project(marker.getLatLng());
+    occupy(pixel.x, pixel.y);
+  }
+  const zoom = state.map.getZoom();
+  const autoStep = zoom >= 16 ? 500 : zoom >= 13 ? 1000 : zoom >= 11 ? 5000 : 10000;
+  const step = ui.interval.value === "auto" ? autoStep : Number(ui.interval.value);
+  const minutes = Number(ui.minutes.value);
+  const times = minutes * state.speed * 1000 / 60;
+  const specs = [];
+  let deadline = performance.now() + 4;
+  if (times) {
+    const {distances, track, meters} = route;
+    let index = 1;
+    for (let n = 1; n * times < meters; n++) {
+      if ((n & 127) === 0) {
+        if (token !== state.clockToken || state.route !== route) return;
+        if (performance.now() > deadline) {
+          await nextTask();
+          if (token !== state.clockToken || state.route !== route) return;
+          deadline = performance.now() + 4;
+        }
+      }
+      const target = n * times / meters * distances.at(-1);
+      while (index < track.length - 1 && distances[index] < target) index++;
+      const fraction = (target - distances[index - 1]) / (distances[index] - distances[index - 1] || 1);
+      const [lon, lat] = track[index - 1];
+      const [endLon, endLat] = track[index];
+      const point = [lat + (endLat - lat) * fraction, lon + (endLon - lon) * fraction];
+      if (!bounds.contains(point)) continue;
+      const offset = step ? 24 : 0;
+      const pixel = state.map.project(point).add([0, offset]);
+      if (collides(pixel.x, pixel.y)) continue;
+      occupy(pixel.x, pixel.y);
+      specs.push({point, text: formatTime(n * minutes), offset});
+      if (performance.now() > deadline) {
+        await nextTask();
+        if (token !== state.clockToken || state.route !== route) return;
+        deadline = performance.now() + 4;
+      }
+    }
+  }
+  if (token !== state.clockToken || state.route !== route) return;
+  const items = state.clockLabelItems;
+  let index = 0;
+  while (index < specs.length) {
+    if (token !== state.clockToken || state.route !== route) return;
+    const spec = specs[index];
+    let marker = items[index];
+    if (!marker) {
+      marker = makeLabelMarker(spec.point, spec.text, true, spec.offset, width, height);
+      items[index] = marker;
+    } else {
+      setLabelMarker(marker, spec.point, spec.text);
+    }
+    index++;
+    if (performance.now() > deadline) {
+      await nextTask();
+      deadline = performance.now() + 4;
+    }
+  }
+  if (token !== state.clockToken || state.route !== route) return;
+  while (items.length > specs.length) {
+    const marker = items.pop();
+    if (marker) state.labels.removeLayer(marker);
+  }
+  scheduleArrows();
 }
 
 /** Расставляет стрелки по видимой части пути без долгой блокировки */
