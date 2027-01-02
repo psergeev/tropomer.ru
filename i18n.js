@@ -32,6 +32,7 @@ const strings = {
   loop: ["Замкнуть", "Close loop"],
   points: ["Точки", "Waypoints"],
   labels: ["Метки на маршруте", "Route labels"],
+  labelTime: ["Время", "Time"],
   auto: ["По масштабу", "Auto"],
   off: ["Выкл.", "Off"],
   half: ["0,5 км", "0.5 km"],

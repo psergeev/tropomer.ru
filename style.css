@@ -118,6 +118,7 @@ nav select { height: 42px; margin-bottom: 6px; padding: 8px 27px 8px 10px; }
 .official-route-label span::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--route-color); }
 .hide-official-labels .official-route-label { display: none; }
 #labels, #saved { grid-column: 1 / -1; }
+.labels-summary { color: #57665c; font-size: 11px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #labels .row { font-size: 13px; margin: 4px 0; }
 #labels select { padding: 5px 27px 5px 8px; }
 #saved-list li { gap: 6px; }

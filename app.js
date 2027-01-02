@@ -112,6 +112,7 @@ async function start() {
     if (state.db) scheduleSave();
   };
   useLayer(ui.layer.value);
+  updateLabelsSummary();
   state.setLayer = value => {
     if (!layers[value] || value === ui.layer.value) return;
     ui.layer.value = value;
@@ -126,6 +127,7 @@ async function start() {
     if (!state.viewReady) state.earlySettings[event.target.id === "minutes" ? "minutes" : "interval"] = true;
     state.revision++;
     state.savedDirty = true;
+    updateLabelsSummary();
     scheduleLabels();
     updateActionButtons();
     scheduleSave();
@@ -321,6 +323,7 @@ async function start() {
     if (saved.interval && !state.earlySettings.interval) ui.interval.value = saved.interval;
     if (saved.minutes && !state.earlySettings.minutes) ui.minutes.value = saved.minutes;
     if (saved.layer && saved.layer !== ui.layer.value && !state.earlySettings.layer) state.setLayer(saved.layer);
+    updateLabelsSummary();
     const restoredDirty = saved.savedId ? saved.savedDirty !== false : points.length > 0;
     if (savedView && !state.viewTouched) {
       state.view = savedView;
@@ -1013,6 +1016,7 @@ async function openSavedRoute(savedId) {
   ui.speed.value = state.speed;
   if (record.interval) ui.interval.value = record.interval;
   if (record.minutes) ui.minutes.value = record.minutes;
+  updateLabelsSummary();
   if (record.layer && record.layer !== ui.layer.value) state.setLayer(record.layer);
   const restore = list => (list || []).map(point => L.latLng(point));
   const points = restore(record.points);
@@ -1208,6 +1212,14 @@ function scheduleClockLabels() {
     state.clockFrame = 0;
     updateClockLabels();
   });
+}
+
+/** Показывает в сводке раздела, включены ли временные метки */
+function updateLabelsSummary() {
+  const target = ui["labels-summary"];
+  if (!target) return;
+  const option = ui.minutes.selectedOptions[0];
+  target.textContent = " · " + t("labelTime") + ": " + (option ? option.textContent : "");
 }
 
 /** Полностью очищает подписи и отменяет их отрисовку */
@@ -2357,7 +2369,7 @@ async function drawLabels() {
       const [endLon, endLat] = track[index];
       const point = [lat + (endLat - lat) * fraction, lon + (endLon - lon) * fraction];
       if (!bounds.contains(point)) continue;
-      const offset = clock && step ? 24 : 0;
+      const offset = clock && step ? 32 : 0;
       const pixel = state.map.project(point).add([0, offset]);
       if (collides(pixel.x, pixel.y)) continue;
       occupy(pixel.x, pixel.y);
@@ -2445,7 +2457,7 @@ async function updateClockLabels() {
       const [endLon, endLat] = track[index];
       const point = [lat + (endLat - lat) * fraction, lon + (endLon - lon) * fraction];
       if (!bounds.contains(point)) continue;
-      const offset = step ? 24 : 0;
+      const offset = step ? 32 : 0;
       const pixel = state.map.project(point).add([0, offset]);
       if (collides(pixel.x, pixel.y)) continue;
       occupy(pixel.x, pixel.y);
